@@ -14,8 +14,15 @@ import { NodeFsWorkspaceAdapter } from "../../src/adapters/workspace/node-fs-wor
 import { RunCoordinator, WorkerRuntime } from "../../src/application/index.js";
 import { createExecutionPolicy } from "../../src/domain/policy.js";
 import { SettableClock } from "../../src/ports/clock.port.js";
-import type { ExecutionProvider, ExecutionRequest, ExecutionResult } from "../../src/ports/execution-provider.port.js";
-import type { QuiescenceResult, TenantQuiescencePort } from "../../src/ports/tenant-quiescence.port.js";
+import type {
+  ExecutionProvider,
+  ExecutionRequest,
+  ExecutionResult,
+} from "../../src/ports/execution-provider.port.js";
+import type {
+  QuiescenceResult,
+  TenantQuiescencePort,
+} from "../../src/ports/tenant-quiescence.port.js";
 import { DurableRollbackEngine } from "../../src/recovery/durable-rollback-engine.js";
 import { RecoverySupervisor } from "../../src/recovery/recovery-supervisor.js";
 import { RecoverySweeper } from "../../src/recovery/recovery-sweeper.js";
@@ -33,14 +40,19 @@ describe("unverified termination remains eligible for recovery (worker -> sweepO
   const asked: string[] = [];
 
   beforeEach(() => {
-    tempDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "emerald-unverified-")));
+    tempDir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "emerald-unverified-")),
+    );
     root = path.join(tempDir, "workspaces");
     fs.mkdirSync(root);
     clock = new SettableClock(new Date().toISOString());
     store = new SqliteStateStore();
     adapter = new NodeFsWorkspaceAdapter({ workspaceRoot: root });
     coordinator = new RunCoordinator(store, clock, undefined, adapter);
-    verdict = { status: "UNVERIFIED", reason: "container could not be proven gone" };
+    verdict = {
+      status: "UNVERIFIED",
+      reason: "container could not be proven gone",
+    };
     asked.length = 0;
   });
   afterEach(() => {
@@ -65,13 +77,29 @@ describe("unverified termination remains eligible for recovery (worker -> sweepO
       tenantModel: "ISOLATED_PROCESSES",
       quiescence: port,
       cancellationModel: "COOPERATIVE",
-      async execute<TInput = unknown, TOutput = unknown>(r: ExecutionRequest<TInput>): Promise<ExecutionResult<TOutput>> {
+      async execute<TInput = unknown, TOutput = unknown>(
+        r: ExecutionRequest<TInput>,
+      ): Promise<ExecutionResult<TOutput>> {
         // The "container" is still writing into the bound workspace when the provider gives up on verifying it.
-        fs.writeFileSync(path.join(r.workspace!.hostPath, "tenant.txt"), "tenant data");
-        return { status: "FAILED", error: { code: "TERMINATION_UNVERIFIED", message: "survivor" }, durationMs: 1 };
+        fs.writeFileSync(
+          path.join(r.workspace!.hostPath, "tenant.txt"),
+          "tenant data",
+        );
+        return {
+          status: "FAILED",
+          error: { code: "TERMINATION_UNVERIFIED", message: "survivor" },
+          durationMs: 1,
+        };
       },
     };
-    coordinator.registerWorker({ workerId: "w", hostname: "h", pid: process.pid, status: "ACTIVE", lastHeartbeatAt: clock.nowIso(), createdAt: clock.nowIso() });
+    coordinator.registerWorker({
+      workerId: "w",
+      hostname: "h",
+      pid: process.pid,
+      status: "ACTIVE",
+      lastHeartbeatAt: clock.nowIso(),
+      createdAt: clock.nowIso(),
+    });
     const worker = new WorkerRuntime({
       workerId: "w",
       coordinator,
@@ -88,31 +116,56 @@ describe("unverified termination remains eligible for recovery (worker -> sweepO
         allowedCapabilities: ["execution.echo"],
         isolationRequirement: "ISOLATED",
         trustedInProcessOperations: [],
+        // This is a recovery state-machine test with a fake isolated provider, not
+        // an untrusted-workload authorization test; trust it internally so the
+        // production Docker-only routing does not mask the worker/sweeper behavior.
+        trustClassification: "TRUSTED_INTERNAL",
       }),
     });
-    const { run } = coordinator.createRun({ taskId: task.taskId, maxAttempts: 3, timeoutMs: 15_000 });
+    const { run } = coordinator.createRun({
+      taskId: task.taskId,
+      maxAttempts: 3,
+      timeoutMs: 15_000,
+    });
     coordinator.queueRun(run.runId);
 
     const result = await worker.runOnce(run.runId);
-    expect(result.status, JSON.stringify((result as { error?: unknown }).error)).toBe("TERMINATION_UNVERIFIED");
+    expect(
+      result.status,
+      JSON.stringify((result as { error?: unknown }).error),
+    ).toBe("TERMINATION_UNVERIFIED");
     const dir = path.join(root, `ws-${run.runId}`);
     expect(coordinator.getRun(run.runId)!.status).toBe("RUNNING");
-    expect(fs.readFileSync(path.join(dir, "tenant.txt"), "utf8")).toBe("tenant data");
+    expect(fs.readFileSync(path.join(dir, "tenant.txt"), "utf8")).toBe(
+      "tenant data",
+    );
 
     // Lease lapses (no heartbeat); recovery must hold while unverified, changing nothing.
     clock.advanceMs(6_000);
     const events = coordinator.getEventsForRun(run.runId).length;
     const sweeper = () =>
       new RecoverySweeper({
-        supervisor: new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: "sup" }),
+        supervisor: new RecoverySupervisor({
+          stateStore: store,
+          rollbackEngine: new DurableRollbackEngine(store),
+          clock,
+          supervisorId: "sup",
+        }),
         coordinator,
-        tenantQuiescence: { tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)), port },
+        tenantQuiescence: {
+          tenantModelOf: tenantModelFromContract((id, v) =>
+            coordinator.getContract(id, v),
+          ),
+          port,
+        },
       });
     const held = await sweeper().sweepOnce();
     expect(held.heldForTenantsRunIds).toEqual([run.runId]);
     expect(coordinator.getRun(run.runId)!.status).toBe("RUNNING"); // not requeued, not failed
     expect(coordinator.getEventsForRun(run.runId).length).toBe(events);
-    expect(fs.readFileSync(path.join(dir, "tenant.txt"), "utf8")).toBe("tenant data"); // workspace untouched
+    expect(fs.readFileSync(path.join(dir, "tenant.txt"), "utf8")).toBe(
+      "tenant data",
+    ); // workspace untouched
 
     // Quiescence is later proven: the SAME run recovers on the next sweep (never permanently excluded).
     verdict = { status: "QUIESCENT", stopped: 1 };

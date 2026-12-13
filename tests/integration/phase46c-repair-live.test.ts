@@ -238,7 +238,7 @@ describe("Phase 46C — Governed Live Repair Trial with Dynamic Tool Filtering",
         evidenceBundle: {
           bundleId: result.evidenceBundle.bundleId,
           provenanceRoot: result.evidenceBundle.provenanceRoot,
-          signaturesCount: result.evidenceBundle.signatures.length,
+          signaturesCount: result.evidenceBundle.signatures?.length ?? 0,
           eventsCount: result.evidenceBundle.events.length,
         },
         offlineAudit: {
@@ -284,7 +284,7 @@ describe("Phase 46C — Governed Live Repair Trial with Dynamic Tool Filtering",
       console.log(`Saved trial record to ${recordPath}`);
 
       // Basic invariant expectations
-      expect(result.evidenceBundle.signatures.length).toBe(2);
+      expect(result.evidenceBundle.signatures?.length ?? 0).toBe(2);
       expect(result.offlineAudit.status).toBe("VERIFIED");
       expect(result.totalProposalRejections).toBeLessThanOrEqual(3);
     },

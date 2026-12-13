@@ -32,7 +32,7 @@ import {
   formatModelFacingToolCatalog,
   inspectToolProjection,
   projectToolDefinition,
-  TOOL_SEMANTIC_METADATA,
+  
 } from "../../src/domain/tool-projection.js";
 import { EDIT_FILE_SCHEMA_BRANCH } from "../../src/application/live-agent-brain.js";
 import { EditFileInputSchema } from "../../src/domain/tool-schemas.js";
@@ -43,16 +43,16 @@ import { ProposalValidator } from "../../src/application/proposal-validator.js";
 import {
   AgentStepController,
   deriveActionableValidationGuidance,
-  DEFAULT_STEP_CONTROLLER_BUDGET,
+  
 } from "../../src/application/agent-step-controller.js";
 import { DuplicateProposalDetector } from "../../src/application/duplicate-proposal-detector.js";
 import {
   createExecutionPolicy,
   createMissionContract,
   createResourceLimits,
-  MissionContract,
+  
 } from "../../src/domain/index.js";
-import { ContextSnapshot } from "../../src/domain/context.js";
+import { ContextSnapshot, DEFAULT_CONTEXT_BUDGET } from "../../src/domain/context.js";
 import { RunSnapshot } from "../../src/domain/invariants.js";
 import { ToolExecutionContext } from "../../src/ports/tool-adapter.port.js";
 import { WorkspacePort } from "../../src/ports/workspace.port.js";
@@ -172,7 +172,7 @@ describe("Phase 48O - Work A: Model-Facing Digest Filtering & Contract Alignment
       resourceLimits: createResourceLimits({ timeoutMs: 30000, maxAttempts: 5, maxOutputBytes: 1048576 }),
     });
 
-    const run: RunSnapshot = {
+    const run = {
       runId: "run-48o",
       taskId: "task-48o",
       status: "RUNNING",
@@ -185,25 +185,24 @@ describe("Phase 48O - Work A: Model-Facing Digest Filtering & Contract Alignment
         contractId: contract.spec.contractId,
         version: contract.spec.version,
         contentHash: contract.contentHash,
-        boundAt: new Date().toISOString(),
       },
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    };
+    } as unknown as RunSnapshot;
 
     const contextSnapshot: ContextSnapshot = {
       snapshotId: "snap-48o",
       taskId: "task-48o",
+      runId: "run-48o",
+      policyVersion: "policy-v1",
+      omittedObservationsSummary: [],
       observations: [],
       contextHash: "a".repeat(64),
       createdAt: new Date().toISOString(),
-      budget: { maxEstimatedTokens: 4000, maxRawBytes: 32768, priorityCutoff: 0, reservedObservationsRatio: 0.2 },
+      budget: DEFAULT_CONTEXT_BUDGET,
       totalEstimatedTokens: 10,
       totalBytes: 50,
-      retainedTokens: 10,
-      retainedBytes: 50,
-      droppedObservationsCount: 0,
-      isTruncated: false,
+      omittedObservationsCount: 0,
     };
 
     // Proposal strictly omits expectedDigest
@@ -251,9 +250,12 @@ describe("Phase 48O - Work B: Actionable Stale-Precondition Recovery", () => {
     const context: ToolExecutionContext = {
       runId: "run-precond-test",
       taskId: "task-precond-test",
-      actionId: "act-precond-test",
-      attemptNumber: 1,
-      resourceLimits: { timeoutMs: 30000, maxOutputBytes: 1048576, maxAttempts: 5 },
+      workerId: "worker-precond-test",
+      leaseId: "lease-precond-test",
+      toolName: "edit_file",
+      requiredCapability: "workspace.file.write",
+      isolationRequirement: "WORKSPACE",
+      resourceLimits: { timeoutMs: 30000, maxOutputBytes: 1048576 },
       workspace: { hostPath: tempDir, workspaceId: "ws-precond-test" },
     };
 
@@ -265,6 +267,7 @@ describe("Phase 48O - Work B: Actionable Stale-Precondition Recovery", () => {
           path: "src/calc.js",
           searchAnchor: "return a + b + 1;",
           replacementText: "return a + b;",
+          allowMultipleMatches: false,
           expectedDigest: "0".repeat(64),
         }
       );
@@ -282,15 +285,16 @@ describe("Phase 48O - Work B: Actionable Stale-Precondition Recovery", () => {
     const clock = new SystemClock();
     const coordinator = new RunCoordinator(stateStore, clock);
 
-    const mockWorkspacePort: WorkspacePort = {
-      provisionWorkspace: async (p) => ({
+    const mockWorkspacePort = {
+      provisionWorkspace: async (p: Parameters<WorkspacePort["provisionWorkspace"]>[0]) => ({
         workspaceId: p.workspaceId,
+        runId: p.runId,
         hostPath: tempDir,
         containerMountPath: "/workspace",
+        createdAt: clock.nowIso(),
+        maxWorkspaceBytes: p.maxWorkspaceBytes,
       }),
-      cleanWorkspace: async () => {},
-      isWorkspaceActive: async () => true,
-    };
+    } as unknown as WorkspacePort;
 
     const workerRuntime = new WorkerRuntime({
       workerId: "worker-test-48o",
@@ -369,7 +373,8 @@ describe("Phase 48O - Work B: Actionable Stale-Precondition Recovery", () => {
         } else {
           capturedSnapshotStep2 = req.contextSnapshot;
           return {
-            finishReason: "STOP",
+            finishReason: "ERROR",
+            error: "Stale precondition reached; stopping the brain loop.",
           };
         }
       }
@@ -471,7 +476,7 @@ describe("Phase 48O - Work C: Ineffective Repeated Mutation Guard", () => {
       resourceLimits: createResourceLimits({ timeoutMs: 30000, maxAttempts: 5, maxOutputBytes: 1048576 }),
     });
 
-    const run: RunSnapshot = {
+    const run = {
       runId: "run-48o-c",
       taskId: "task-48o-c",
       status: "RUNNING",
@@ -484,25 +489,24 @@ describe("Phase 48O - Work C: Ineffective Repeated Mutation Guard", () => {
         contractId: contract.spec.contractId,
         version: contract.spec.version,
         contentHash: contract.contentHash,
-        boundAt: new Date().toISOString(),
       },
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    };
+    } as unknown as RunSnapshot;
 
     const contextSnapshot: ContextSnapshot = {
       snapshotId: "snap-48o-c",
       taskId: "task-48o-c",
+      runId: "run-48o",
+      policyVersion: "policy-v1",
+      omittedObservationsSummary: [],
       observations: [],
       contextHash: "b".repeat(64),
       createdAt: new Date().toISOString(),
-      budget: { maxEstimatedTokens: 4000, maxRawBytes: 32768, priorityCutoff: 0, reservedObservationsRatio: 0.2 },
+      budget: DEFAULT_CONTEXT_BUDGET,
       totalEstimatedTokens: 10,
       totalBytes: 50,
-      retainedTokens: 10,
-      retainedBytes: 50,
-      droppedObservationsCount: 0,
-      isTruncated: false,
+      omittedObservationsCount: 0,
     };
 
     detector.recordIneffectiveMutation({
@@ -536,7 +540,7 @@ describe("Phase 48O - Work C: Ineffective Repeated Mutation Guard", () => {
       leaseId: run.leaseId!,
       run,
       contract,
-      ineffectiveMutationChecker: (toolName, payload, targetPath) => {
+      ineffectiveMutationChecker: (toolName, payload, _targetPath) => {
         const rec = detector.getIneffectiveMutationRecord(toolName, payload, "hash-same");
         if (rec) {
           return { isIneffective: true, priorStep: rec.stepNumber };
@@ -546,6 +550,9 @@ describe("Phase 48O - Work C: Ineffective Repeated Mutation Guard", () => {
     });
 
     expect(result.valid).toBe(false);
+    if (result.valid) {
+      throw new Error("Expected proposal validation to fail");
+    }
     expect(result.reason).toBe("INEFFECTIVE_MUTATION_DISALLOWED");
     expect(result.message).toContain("already executed at step 2 and failed intermediate verification");
 

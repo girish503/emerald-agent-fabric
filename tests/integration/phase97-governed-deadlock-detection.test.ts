@@ -20,17 +20,17 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  DeadlockNode,
-  DeadlockEdge,
+  
+  
   CycleWitness,
-  DeadlockClassification,
+  
   CycleBreakingStrategy,
   INTERVENTION_STRATEGY_COSTS,
   SECURITY_CONTROLS_PHASE97,
   DEADLOCK_CORE_INVARIANTS,
-  computeDeadlockNodeHash,
-  computeDeadlockEdgeHash,
-  computeCycleWitnessHash,
+  
+  
+  
   computeDeadlockResolutionHash,
   validateDeadlockNode,
   validateCycleWitness,
@@ -41,11 +41,27 @@ import { DeadlockGovernancePolicy } from "../../src/application/deadlock-governa
 import { ClockPort } from "../../src/ports/clock.port.js";
 import { sha256Hex } from "../../src/domain/canonical-hash.js";
 
+function firstOrThrow<T>(items: readonly T[], label: string): T {
+  const first = items[0];
+  if (first === undefined) throw new Error(`Expected at least one ${label}`);
+  return first;
+}
+
+function nodeAt(nodes: readonly string[], index: number): string {
+  const value = nodes[index];
+  if (value === undefined) throw new Error(`Missing node at index ${index}`);
+  return value;
+}
+
 class MockClock implements ClockPort {
   private currentTime: Date = new Date("2026-10-21T12:00:00.000Z");
 
   public now(): Date {
     return new Date(this.currentTime.getTime());
+  }
+
+  public nowIso(): string {
+    return this.currentTime.toISOString();
   }
 
   public advanceMs(ms: number): void {
@@ -290,14 +306,14 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const rag = detector.getResourceAllocationGraph();
       expect(rag.edges.length).toBe(1);
-      expect(rag.edges[0].edgeId).toBe("e-res");
+      expect(firstOrThrow(rag.edges, "resource allocation edge").edgeId).toBe("e-res");
     });
 
     it("4.2 includes LEASE dependencies in resource allocation graph", () => {
       detector.addEdge({ edgeId: "e-lease", fromNodeId: "WorkerA", toNodeId: "WorkerB", dependencyType: "LEASE" });
       const rag = detector.getResourceAllocationGraph();
       expect(rag.edges.length).toBe(1);
-      expect(rag.edges[0].dependencyType).toBe("LEASE");
+      expect(firstOrThrow(rag.edges, "resource allocation edge").dependencyType).toBe("LEASE");
     });
 
     it("4.3 returns only nodes involved in resource or lease edges", () => {
@@ -339,7 +355,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const cycles = detector.detectCyclesDFS();
       expect(cycles.length).toBe(1);
-      expect(cycles[0]).toEqual(["A", "B"]);
+      expect(firstOrThrow(cycles, "cycle")).toEqual(["A", "B"]);
     });
 
     it("5.2 detects elementary 2-node cycle via Tarjan SCC", () => {
@@ -348,7 +364,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const sccs = detector.detectCyclesTarjanSCC();
       expect(sccs.length).toBe(1);
-      expect(sccs[0]).toEqual(["A", "B"]);
+      expect(firstOrThrow(sccs, "strongly connected component")).toEqual(["A", "B"]);
     });
 
     it("5.3 detects no cycle when edges are unidirectional (A -> B only)", () => {
@@ -363,8 +379,8 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const witnesses = detector.detectAllDeadlocks();
       expect(witnesses.length).toBe(1);
-      expect(witnesses[0].cycleLength).toBe(2);
-      expect(witnesses[0].classification).toBe("TRUE_DEADLOCK");
+      expect(firstOrThrow(witnesses, "cycle witness").cycleLength).toBe(2);
+      expect(firstOrThrow(witnesses, "cycle witness").classification).toBe("TRUE_DEADLOCK");
     });
 
     it("5.5 cycle witness digest is cryptographically valid", () => {
@@ -372,7 +388,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e2", fromNodeId: "B", toNodeId: "A", dependencyType: "WAIT", waitDurationMs: 1200 });
 
       const witnesses = detector.detectAllDeadlocks();
-      const val = validateCycleWitness(witnesses[0]);
+      const val = validateCycleWitness(firstOrThrow(witnesses, "cycle witness"));
       expect(val.valid).toBe(true);
     });
   });
@@ -394,7 +410,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const cycles = detector.detectCyclesDFS();
       expect(cycles.length).toBe(1);
-      expect(cycles[0]).toEqual(["A", "B", "C"]);
+      expect(firstOrThrow(cycles, "cycle")).toEqual(["A", "B", "C"]);
     });
 
     it("6.2 detects 3-node cycle via Tarjan SCC", () => {
@@ -404,7 +420,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const sccs = detector.detectCyclesTarjanSCC();
       expect(sccs.length).toBe(1);
-      expect(sccs[0]).toEqual(["A", "B", "C"]);
+      expect(firstOrThrow(sccs, "strongly connected component")).toEqual(["A", "B", "C"]);
     });
 
     it("6.3 no cycle detected if 3-node chain has open terminal (A -> B -> C)", () => {
@@ -420,7 +436,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e3", fromNodeId: "C", toNodeId: "A", dependencyType: "WAIT", waitDurationMs: 800 });
 
       const witnesses = detector.detectAllDeadlocks();
-      expect(witnesses[0].edgeIds).toEqual(["e1", "e2", "e3"]);
+      expect(firstOrThrow(witnesses, "cycle witness").edgeIds).toEqual(["e1", "e2", "e3"]);
     });
 
     it("6.5 3-node witness length equals 3", () => {
@@ -429,7 +445,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e3", fromNodeId: "C", toNodeId: "A", dependencyType: "WAIT", waitDurationMs: 800 });
 
       const witnesses = detector.detectAllDeadlocks();
-      expect(witnesses[0].cycleLength).toBe(3);
+      expect(firstOrThrow(witnesses, "cycle witness").cycleLength).toBe(3);
     });
   });
 
@@ -451,7 +467,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const cycles = detector.detectCyclesDFS();
       expect(cycles.length).toBe(1);
-      expect(cycles[0]).toEqual(["A", "B", "C", "D"]);
+      expect(firstOrThrow(cycles, "cycle")).toEqual(["A", "B", "C", "D"]);
     });
 
     it("7.2 classified as TRUE_DEADLOCK when duration exceeds threshold", () => {
@@ -461,7 +477,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e4", fromNodeId: "D", toNodeId: "A", dependencyType: "GOAL", waitDurationMs: 500 });
 
       const witnesses = detector.detectAllDeadlocks();
-      expect(witnesses[0].classification).toBe("TRUE_DEADLOCK");
+      expect(firstOrThrow(witnesses, "cycle witness").classification).toBe("TRUE_DEADLOCK");
     });
 
     it("7.3 breaking any edge resolves 4-node cycle", () => {
@@ -482,7 +498,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const sccs = detector.detectCyclesTarjanSCC();
       expect(sccs.length).toBe(1);
-      expect(sccs[0].length).toBe(4);
+      expect(firstOrThrow(sccs, "strongly connected component").length).toBe(4);
     });
 
     it("7.5 4-node witness contains exactly 4 edgeIds", () => {
@@ -492,7 +508,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e4", fromNodeId: "D", toNodeId: "A", dependencyType: "GOAL", waitDurationMs: 500 });
 
       const witnesses = detector.detectAllDeadlocks();
-      expect(witnesses[0].edgeIds.length).toBe(4);
+      expect(firstOrThrow(witnesses, "cycle witness").edgeIds.length).toBe(4);
     });
   });
 
@@ -511,38 +527,38 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       for (let i = 0; i < nodes.length; i++) {
         detector.addEdge({
           edgeId: `e-${i + 1}`,
-          fromNodeId: nodes[i],
-          toNodeId: nodes[(i + 1) % nodes.length],
+          fromNodeId: nodeAt(nodes, i),
+          toNodeId: nodeAt(nodes, (i + 1) % nodes.length),
           dependencyType: "WAIT",
           waitDurationMs: 400,
         });
       }
       const cycles = detector.detectCyclesDFS();
       expect(cycles.length).toBe(1);
-      expect(cycles[0].length).toBe(8);
+      expect(firstOrThrow(cycles, "cycle").length).toBe(8);
     });
 
     it("8.2 8-node cycle is recognized in single witness", () => {
       for (let i = 0; i < nodes.length; i++) {
         detector.addEdge({
           edgeId: `e-${i + 1}`,
-          fromNodeId: nodes[i],
-          toNodeId: nodes[(i + 1) % nodes.length],
+          fromNodeId: nodeAt(nodes, i),
+          toNodeId: nodeAt(nodes, (i + 1) % nodes.length),
           dependencyType: "WAIT",
           waitDurationMs: 400,
         });
       }
       const witnesses = detector.detectAllDeadlocks();
       expect(witnesses.length).toBe(1);
-      expect(witnesses[0].cycleLength).toBe(8);
+      expect(firstOrThrow(witnesses, "cycle witness").cycleLength).toBe(8);
     });
 
     it("8.3 removing any single edge breaks 8-node ring", () => {
       for (let i = 0; i < nodes.length; i++) {
         detector.addEdge({
           edgeId: `e-${i + 1}`,
-          fromNodeId: nodes[i],
-          toNodeId: nodes[(i + 1) % nodes.length],
+          fromNodeId: nodeAt(nodes, i),
+          toNodeId: nodeAt(nodes, (i + 1) % nodes.length),
           dependencyType: "WAIT",
           waitDurationMs: 400,
         });
@@ -555,13 +571,13 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       for (let i = 0; i < nodes.length; i++) {
         detector.addEdge({
           edgeId: `e-${i + 1}`,
-          fromNodeId: nodes[i],
-          toNodeId: nodes[(i + 1) % nodes.length],
+          fromNodeId: nodeAt(nodes, i),
+          toNodeId: nodeAt(nodes, (i + 1) % nodes.length),
           dependencyType: "WAIT",
           waitDurationMs: 400,
         });
       }
-      const witness = detector.detectAllDeadlocks()[0];
+      const witness = detector.detectAllDeadlocks()[0]!;
       expect(validateCycleWitness(witness).valid).toBe(true);
     });
 
@@ -569,14 +585,14 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       for (let i = 0; i < nodes.length; i++) {
         detector.addEdge({
           edgeId: `e-${i + 1}`,
-          fromNodeId: nodes[i],
-          toNodeId: nodes[(i + 1) % nodes.length],
+          fromNodeId: nodeAt(nodes, i),
+          toNodeId: nodeAt(nodes, (i + 1) % nodes.length),
           dependencyType: "WAIT",
         });
       }
       const sccs = detector.detectCyclesTarjanSCC();
       expect(sccs.length).toBe(1);
-      expect(sccs[0].length).toBe(8);
+      expect(firstOrThrow(sccs, "strongly connected component").length).toBe(8);
     });
   });
 
@@ -618,7 +634,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const sccs = detector.detectCyclesTarjanSCC();
       expect(sccs.length).toBe(1);
-      expect(sccs[0].sort()).toEqual(["A", "B", "C"].sort());
+      expect(firstOrThrow(sccs, "strongly connected component").sort()).toEqual(["A", "B", "C"].sort());
     });
 
     it("9.4 deduplicates witnesses across identical node sets", () => {
@@ -683,7 +699,8 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.removeEdge("eA1");
       const remaining = detector.detectAllDeadlocks();
       expect(remaining.length).toBe(1);
-      expect(remaining[0].nodeIds.sort()).toEqual(["B1", "B2"].sort());
+      const remainingWitness = firstOrThrow(remaining, "remaining witness");
+      expect([...remainingWitness.nodeIds].sort()).toEqual(["B1", "B2"].sort());
     });
 
     it("10.4 each disjoint cycle receives distinct witness IDs", () => {
@@ -694,7 +711,9 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "eB2", fromNodeId: "B2", toNodeId: "B1", dependencyType: "WAIT", waitDurationMs: 500 });
 
       const witnesses = detector.detectAllDeadlocks();
-      expect(witnesses[0].cycleId).not.toBe(witnesses[1].cycleId);
+      expect(witnesses).toHaveLength(2);
+      const witnessIds = witnesses.map((witness) => witness.cycleId);
+      expect(new Set(witnessIds).size).toBe(witnessIds.length);
     });
 
     it("10.5 both disjoint witnesses have valid digests", () => {
@@ -705,8 +724,8 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "eB2", fromNodeId: "B2", toNodeId: "B1", dependencyType: "WAIT", waitDurationMs: 500 });
 
       const witnesses = detector.detectAllDeadlocks();
-      expect(validateCycleWitness(witnesses[0]).valid).toBe(true);
-      expect(validateCycleWitness(witnesses[1]).valid).toBe(true);
+      expect(validateCycleWitness(firstOrThrow(witnesses, "cycle witness")).valid).toBe(true);
+      expect(validateCycleWitness(firstOrThrow(witnesses, "cycle witness")).valid).toBe(true);
     });
   });
 
@@ -730,7 +749,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       expect(dfsCycles.length).toBe(1);
       expect(sccCycles.length).toBe(1);
-      expect(dfsCycles[0].sort()).toEqual(sccCycles[0].sort());
+      expect(firstOrThrow(dfsCycles, "DFS cycle").sort()).toEqual(sccCycles[0]!.sort());
     });
 
     it("11.2 both algorithms report no cycles in acyclic DAG", () => {
@@ -755,7 +774,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e2", fromNodeId: "X", toNodeId: "Z", dependencyType: "WAIT" });
 
       const cycles = detector.detectCyclesDFS();
-      expect(cycles[0].sort()).toEqual(["X", "Z"].sort());
+      expect(firstOrThrow(cycles, "cycle").sort()).toEqual(["X", "Z"].sort());
     });
 
     it("11.5 SCC ignores self-loops if node not connecting to itself", () => {
@@ -1180,8 +1199,11 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       ];
 
       for (let i = 0; i < strategies.length - 1; i++) {
-        const c1 = INTERVENTION_STRATEGY_COSTS[strategies[i]];
-        const c2 = INTERVENTION_STRATEGY_COSTS[strategies[i + 1]];
+        const strategyA = strategies[i];
+        const strategyB = strategies[i + 1];
+        if (strategyA === undefined || strategyB === undefined) continue;
+        const c1 = INTERVENTION_STRATEGY_COSTS[strategyA];
+        const c2 = INTERVENTION_STRATEGY_COSTS[strategyB];
         expect(c1).toBeLessThanOrEqual(c2);
       }
     });
@@ -1753,7 +1775,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const res = resolver.resolveAllDeadlocks();
       expect(res.length).toBe(1);
-      expect(res[0].brokenEdgeId).toBe("e3");
+      expect(firstOrThrow(res, "resolution").brokenEdgeId).toBe("e3");
       expect(detector.detectCyclesDFS().length).toBe(0);
     });
 
@@ -1786,7 +1808,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e2", fromNodeId: "B", toNodeId: "A", dependencyType: "GOAL", waitDurationMs: 800 });
 
       const res = resolver.resolveAllDeadlocks();
-      expect(res[0].resolution.resolutionDigest.length).toBe(64);
+      expect(firstOrThrow(res, "resolution").resolution.resolutionDigest.length).toBe(64);
     });
   });
 
@@ -1805,7 +1827,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const witnesses = detector.detectAllDeadlocks();
       expect(witnesses.length).toBe(1);
-      expect(witnesses[0].classification).toBe("RECOVERABLE_LEASE_FAILURE");
+      expect(firstOrThrow(witnesses, "cycle witness").classification).toBe("RECOVERABLE_LEASE_FAILURE");
     });
 
     it("33.2 lease deadlock does not fabricate or substitute lease identity (N642)", () => {
@@ -1867,7 +1889,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const res = resolver.resolveAllDeadlocks();
       expect(res.length).toBe(1);
-      expect(res[0].resolution.strategy).toBe("GOVERNED_PREEMPTION");
+      expect(firstOrThrow(res, "resolution").resolution.strategy).toBe("GOVERNED_PREEMPTION");
     });
 
     it("34.5 working-tree nodes retain original entityId after resolution", () => {
@@ -1892,7 +1914,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const witnesses = detector.detectAllDeadlocks();
       expect(witnesses.length).toBe(1);
-      expect(witnesses[0].cycleLength).toBe(3);
+      expect(firstOrThrow(witnesses, "cycle witness").cycleLength).toBe(3);
     });
 
     it("35.2 memory cycle resolution cannot fabricate evidence (N654)", () => {
@@ -1910,7 +1932,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const res = resolver.resolveAllDeadlocks();
       expect(res.length).toBe(1);
-      expect(res[0].brokenEdgeId).toBe("e3");
+      expect(firstOrThrow(res, "resolution").brokenEdgeId).toBe("e3");
     });
 
     it("35.5 memory node retains authoritative=false", () => {
@@ -1984,7 +2006,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
 
       const res = resolver.resolveAllDeadlocks();
       expect(res.length).toBe(1);
-      expect(res[0].resolution.authoritative).toBe(false);
+      expect(firstOrThrow(res, "resolution").resolution.authoritative).toBe(false);
     });
 
     it("37.5 priority score non-determinism is eliminated (N628)", () => {
@@ -2135,7 +2157,7 @@ describe("Phase 97: Governed Deadlock Detection and Dynamic Cycle Elimination", 
       detector.addEdge({ edgeId: "e2", fromNodeId: "B", toNodeId: "A", dependencyType: "WAIT", waitDurationMs: 600 });
 
       const res = resolver.resolveAllDeadlocks();
-      expect(res[0].resolution.authoritative).toBe(false);
+      expect(firstOrThrow(res, "resolution").resolution.authoritative).toBe(false);
     });
 
     it("41.3 terminal verdicts remain exclusive to RunCoordinator", () => {

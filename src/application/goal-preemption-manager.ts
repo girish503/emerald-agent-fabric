@@ -15,7 +15,6 @@ import { sha256Hex } from "../domain/canonical-hash.js";
 import {
   GoalPriority,
   GoalPriorityClass,
-  GoalPriorityStatus,
   GoalDependencyType,
   PRIORITY_CLASS_WEIGHTS,
   computePriorityScore,
@@ -25,7 +24,6 @@ import {
 import {
   PreemptionRequest,
   PreemptionCheckpoint,
-  PreemptionStatus,
   computeResourcePressureBand,
   validatePreemptionCheckpoint,
 } from "../domain/goal-preemption.js";

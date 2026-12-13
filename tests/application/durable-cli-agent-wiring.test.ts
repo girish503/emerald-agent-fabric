@@ -380,4 +380,69 @@ describe("Milestone B: Durable CLI Agent Wiring", () => {
     const view = JSON.parse(i.output);
     expect(view.status).toBe("QUEUED");
   });
+
+  it("10. Opt-in openai-compatible worker CLI validates required flags and boots cleanly when configured", async () => {
+    const s = await cli.run(["submit", "--db", dbPath, "--task", "Check openai-compatible boot"]);
+    expect(s.exitCode).toBe(0);
+
+    const badCap = await cli.run([
+      "worker",
+      "--db",
+      dbPath,
+      "--once",
+      "--model-provider",
+      "openai-compatible",
+      "--spend-cap-usd",
+      "-1",
+    ]);
+    expect(badCap.exitCode).toBe(1);
+    expect(badCap.output).toContain("--spend-cap-usd");
+
+    const missingConfig = await cli.run([
+      "worker",
+      "--db",
+      dbPath,
+      "--once",
+      "--model-provider",
+      "openai-compatible",
+      "--model",
+      "llama-3.3-70b-versatile",
+      "--physical-provider",
+      "none",
+    ]);
+    expect(missingConfig.exitCode).toBe(1);
+
+    const savedKey = process.env.EMERALD_API_KEY;
+    const savedBaseUrl = process.env.EMERALD_MODEL_BASE_URL;
+    const savedCap = process.env.EMERALD_SPEND_CAP_USD;
+    process.env.EMERALD_API_KEY = "test-openai-compat-key";
+    try {
+      const emptyDb = path.join(tempDir, "empty-compat.sqlite");
+      new SqliteStateStore({ location: emptyDb }).close();
+      const ok = await cli.run([
+        "worker",
+        "--db",
+        emptyDb,
+        "--once",
+        "--model-provider",
+        "openai-compatible",
+        "--model",
+        "llama-3.3-70b-versatile",
+        "--model-base-url",
+        "http://127.0.0.1:8000/v1",
+        "--spend-cap-usd",
+        "1.0",
+        "--physical-provider",
+        "none",
+      ]);
+      expect(ok.exitCode, ok.output).toBe(0);
+    } finally {
+      if (savedKey === undefined) delete process.env.EMERALD_API_KEY;
+      else process.env.EMERALD_API_KEY = savedKey;
+      if (savedBaseUrl === undefined) delete process.env.EMERALD_MODEL_BASE_URL;
+      else process.env.EMERALD_MODEL_BASE_URL = savedBaseUrl;
+      if (savedCap === undefined) delete process.env.EMERALD_SPEND_CAP_USD;
+      else process.env.EMERALD_SPEND_CAP_USD = savedCap;
+    }
+  });
 });

@@ -36,8 +36,11 @@ import {
 
 const ROOT = path.resolve(process.cwd());
 
-describe("Phase 76 — Formal Behavioral Specification Sufficiency Experiment", () => {
-  const protocol = JSON.parse(fs.readFileSync(path.join(ROOT, "scratch/phase76-protocol.json"), "utf8"));
+const protocolPath = path.join(ROOT, "scratch/phase76-protocol.json");
+const hasProtocol = fs.existsSync(protocolPath);
+if (hasProtocol) {
+  describe("Phase 76 — Formal Behavioral Specification Sufficiency Experiment", () => {
+  const protocol = JSON.parse(fs.readFileSync(protocolPath, "utf8"));
   const specificationsData = JSON.parse(fs.readFileSync(path.join(ROOT, "scratch/phase76-specifications.json"), "utf8"));
   const validationsData = JSON.parse(fs.readFileSync(path.join(ROOT, "scratch/phase76-specification-validation.json"), "utf8"));
   const leakageData = JSON.parse(fs.readFileSync(path.join(ROOT, "scratch/phase76-specification-leakage.json"), "utf8"));
@@ -366,3 +369,6 @@ describe("Phase 76 — Formal Behavioral Specification Sufficiency Experiment", 
     expect(statusData.phase).toBe("76");
   });
 });
+} else {
+  it.skip("scratch fixture scratch/phase76-protocol.json is missing (offline/CI optional)", () => {});
+}

@@ -418,6 +418,40 @@ export async function executeLiveSweEvaluation(
         allReplaysMatched,
       })
     );
+
+    if (process.env.EMERALD_LIVE_DEBUG === "1") {
+      const summarizeTrial = (t: any) => ({
+        ordinal: t.trialOrdinal,
+        metrics: t.metrics,
+        verificationPassed:
+          t.verificationPassed ??
+          t.objectivePassed ??
+          t.outcomes?.passed ??
+          t.outcome?.passed,
+        reflexEvidenceLength: t.reflexEvidence?.length,
+      });
+      console.log(
+        "LIVE_DEBUG",
+        JSON.stringify(
+          {
+            taskId: task.taskId,
+            baselinePassRate,
+            reflexPassRate,
+            deltaPassRate,
+            baselineOutcomes: baseReport.outcomes,
+            reflexOutcomes: reflexReport.outcomes,
+            baselineMetrics: baselineInterventionMetrics,
+            reflexMetrics: reflexInterventionMetrics,
+            baselineTrials: baselineTrials.map(summarizeTrial),
+            reflexTrials: reflexTrials.map(summarizeTrial),
+            replayCount: replayResults.length,
+            allReplaysMatched,
+          },
+          null,
+          2
+        )
+      );
+    }
   }
 
   const totalCompletedBaseline = taskResults.reduce(

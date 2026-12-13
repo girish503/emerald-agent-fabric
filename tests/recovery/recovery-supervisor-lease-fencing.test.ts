@@ -93,7 +93,7 @@ describe("Milestone 2.16-C: Recovery Supervisor Lease Fencing", () => {
 
     db = createSqliteClient({ location: ":memory:" });
     migrateDatabase(db);
-    store = new SqliteStateStore(db, { isProcessAlive: mockIsProcessAlive });
+    store = new SqliteStateStore(db, { isProcessAlive: mockIsProcessAlive }, () => clock.nowMs());
     engine = new DurableRollbackEngine(store);
     coordinator = new RunCoordinator(store, clock);
 

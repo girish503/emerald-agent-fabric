@@ -66,7 +66,7 @@ describe("Phase 44C — Single Local Structured-Output Preflight", () => {
     console.log("Starting Phase 44C Live Structured-Output Preflight");
     console.log(`Task: ${task.taskId} - ${task.title}`);
     console.log(`Model: qwen2.5-coder:1.5b`);
-    console.log(`Promoted Schema Branches: ${ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA.jsonSchema.anyOf.length}`);
+    console.log(`Promoted Schema Branches: ${(ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA.jsonSchema.anyOf as any[]).length}`);
     console.log(`Step Timeout: 120,000 ms | Max Steps: 1 (Exactly ONE model call)`);
     console.log(`Timestamp: ${startTimestamp}`);
     console.log("================================================================================");
@@ -164,8 +164,8 @@ describe("Phase 44C — Single Local Structured-Output Preflight", () => {
       },
       schema: {
         name: ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA.name,
-        branchCount: ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA.jsonSchema.anyOf.length,
-        toolsCovered: ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA.jsonSchema.anyOf.slice(1).map((b: any) => b.properties.toolName.enum[0]),
+        branchCount: (ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA.jsonSchema.anyOf as any[]).length,
+        toolsCovered: (ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA.jsonSchema.anyOf as any[]).slice(1).map((b: any) => b.properties.toolName.enum[0]),
       },
       telemetry: {
         modelCalls,

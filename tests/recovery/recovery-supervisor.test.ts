@@ -39,7 +39,7 @@ import { ClockPort } from "../../src/ports/clock.port.js";
 import {
   ActiveWorkerLeaseFencingError,
   SupervisorLeaseExpiredError,
-  SupervisorLeaseLostError,
+  
 } from "../../src/domain/errors.js";
 import { MutationIntent, computeRecoveryDedupToken } from "../../src/domain/mutation-intent.js";
 import { inProcessBinding } from "./in-process-binding.js";
@@ -53,6 +53,10 @@ class SettableClock implements ClockPort {
 
   constructor(initialIso: string = "2026-10-29T12:00:00.000Z") {
     this.currentMs = new Date(initialIso).getTime();
+  }
+
+  now(): Date {
+    return new Date(this.currentMs);
   }
 
   nowMs(): number {
@@ -327,12 +331,7 @@ describe("RecoverySupervisor Unit & Integration Tests", () => {
       leaseExpiresAt: pastExpiry,
     });
 
-    const supervisor1 = new RecoverySupervisor({
-      stateStore: store,
-      rollbackEngine: engine,
-      clock,
-      supervisorId: "supervisor-alpha",
-    });
+    
 
     const supervisor2 = new RecoverySupervisor({
       stateStore: store,

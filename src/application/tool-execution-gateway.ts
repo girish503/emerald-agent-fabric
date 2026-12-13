@@ -910,46 +910,69 @@ export class ToolExecutionGateway {
     }
 
     // Authorized connector or adapter execution
-    try {
-      let rawOutput: unknown;
-      if (hasConnector && this.connectorService) {
-        const allowedCapabilities = resolvedContract?.spec.policy.allowedCapabilities ?? [
-          decision.executionContext!.requiredCapability,
-        ];
-        const connectorResult = await this.connectorService.executeConnector(
-          decision.toolName!,
-          decision.validatedInput,
-          {
-            tenantId:
-              decision.executionContext!.tenantId ??
-              resolvedContract?.spec.policy.tenantId ??
-              "tenant-default",
-            taskId: context.taskId,
-            runId: context.runId,
-            contractId: resolvedContract?.spec.contractId ?? "unknown",
-            authorizedCapabilities: allowedCapabilities,
-            maxOutputBytes: decision.executionContext!.resourceLimits.maxOutputBytes,
-            timeoutMs: decision.executionContext!.resourceLimits.timeoutMs,
-            abortSignal: decision.executionContext!.abortSignal,
-            ...(decision.toolDefinition!.idempotency === "IDEMPOTENT"
-              ? { idempotencyKey: request.requestId }
-              : {}),
-            adapterContext: decision.executionContext!,
-          } as WorkspaceConnectorContext
-        );
-        if (connectorResult.truncated) {
-          throw new ToolExecutionFailedError(
-            decision.toolName!,
-            `Connector output exceeded ceiling of ${decision.executionContext!.resourceLimits.maxOutputBytes} bytes`
-          );
+        const abortSignal = decision.executionContext?.abortSignal;
+        if (abortSignal?.aborted) {
+          return {
+            requestId: request.requestId,
+            toolName: request.toolName,
+            status: "FAILED",
+            error: {
+              code: "TOOL_CANCELLED",
+              category: "cancellation",
+              message: "Tool execution cancelled before it started",
+            },
+            durationMs: Math.max(0, this.clock.now().getTime() - startTime),
+          };
         }
-        rawOutput = connectorResult.output;
-      } else {
-        rawOutput = await adapter!.execute(
-          decision.executionContext!,
-          decision.validatedInput as any
-        );
-      }
+        try {
+                let rawOutput: unknown;
+                if (hasConnector && this.connectorService) {
+                  const allowedCapabilities = resolvedContract?.spec.policy.allowedCapabilities ?? [
+                    decision.executionContext!.requiredCapability,
+                  ];
+                  // System-owned verification specs are authorized by the bound contract's EXIT_CODE_ZERO
+                  // rule, but must not require the untrusted agent to hold process.execute. The gateway
+                  // already proved the exact tool/argv matches the bound spec; add only that tool's
+                  // required capability for this system-owned invocation.
+                  const effectiveAllowedCapabilities = context.systemVerificationSpecId
+                    ? Array.from(
+                        new Set([...allowedCapabilities, decision.executionContext!.requiredCapability]),
+                      )
+                    : allowedCapabilities;
+                  const connectorResult = await this.connectorService.executeConnector(
+                    decision.toolName!,
+                    decision.validatedInput,
+                    {
+                      tenantId:
+                        decision.executionContext!.tenantId ??
+                        resolvedContract?.spec.policy.tenantId ??
+                        "tenant-default",
+                      taskId: context.taskId,
+                      runId: context.runId,
+                      contractId: resolvedContract?.spec.contractId ?? "unknown",
+                      authorizedCapabilities: effectiveAllowedCapabilities,
+                      maxOutputBytes: decision.executionContext!.resourceLimits.maxOutputBytes,
+                      timeoutMs: decision.executionContext!.resourceLimits.timeoutMs,
+                      abortSignal: decision.executionContext!.abortSignal,
+                      ...(decision.toolDefinition!.idempotency === "IDEMPOTENT"
+                        ? { idempotencyKey: request.requestId }
+                        : {}),
+                      adapterContext: decision.executionContext!,
+                    } as WorkspaceConnectorContext,
+                  );
+                  if (connectorResult.truncated) {
+                    throw new ToolExecutionFailedError(
+                      decision.toolName!,
+                      `Connector output exceeded ceiling of ${decision.executionContext!.resourceLimits.maxOutputBytes} bytes`,
+                    );
+                  }
+                  rawOutput = connectorResult.output;
+                } else {
+                  rawOutput = await adapter!.execute(
+                    decision.executionContext!,
+                    decision.validatedInput as any,
+                  );
+                }
 
       // Validate output schema
       const outputParsed = decision.toolDefinition!.outputSchema.safeParse(rawOutput);
@@ -982,14 +1005,22 @@ export class ToolExecutionGateway {
       if (options.throwOnError) {
         throw err;
       }
-      const errorPayload: ToolErrorPayload =
-        err instanceof DomainError && "toPayload" in err && typeof (err as any).toPayload === "function"
-          ? (err as any).toPayload()
-          : {
-              code: "TOOL_EXECUTION_FAILED",
-              category: "execution",
-              message: err instanceof Error ? err.message : String(err),
-            };
+      const cancelled =
+              abortSignal?.aborted === true ||
+              (err instanceof Error && err.name === "AbortError");
+            const errorPayload: ToolErrorPayload = cancelled
+              ? {
+                  code: "TOOL_CANCELLED",
+                  category: "cancellation",
+                  message: "Tool execution cancelled",
+                }
+              : err instanceof DomainError && "toPayload" in err && typeof (err as any).toPayload === "function"
+                ? (err as any).toPayload()
+                : {
+                    code: "TOOL_EXECUTION_FAILED",
+                    category: "execution",
+                    message: err instanceof Error ? err.message : String(err),
+                  };
       return {
         requestId: request.requestId,
         toolName: request.toolName,

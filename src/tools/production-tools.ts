@@ -22,11 +22,36 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ProductionGovernanceFacade } from "../governance/production-governance-facade.js";
 import { HarnessType } from "../domain/cross-harness-request.js";
-import { LineAnchoredEditor, LineAnchoredEditResult, LineAnchoredMutationOptions } from "../production/repair/line-anchored-editor.js";
+import {
+  LineAnchoredEditor,
+  LineAnchoredEditResult,
+  LineAnchoredMutationOptions,
+} from "../production/repair/line-anchored-editor.js";
 import { MutationIntentStorePort } from "../ports/mutation-intent-store.port.js";
 import { GovernedWamiRequiredError } from "../domain/errors.js";
 
 const execFileAsync = promisify(execFile);
+
+async function resolveGitExecutable(): Promise<string> {
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:/Program Files/Git/bin/git.exe",
+          "C:/Program Files/Git/cmd/git.exe",
+          "git.exe",
+          "git",
+        ]
+      : ["git"];
+  for (const candidate of candidates) {
+    try {
+      await execFileAsync(candidate, ["--version"], { timeout: 5000 });
+      return candidate;
+    } catch {
+      // Fall through to the next candidate; PATH can expose a blocked git shim.
+    }
+  }
+  return "git";
+}
 
 export interface ToolExecutionContext {
   readonly runId: string;
@@ -60,7 +85,7 @@ export class ProductionToolGateway {
   constructor(
     private readonly governance: ProductionGovernanceFacade,
     private readonly mutationStore?: MutationIntentStorePort,
-    private readonly snapshotBasePath?: string
+    private readonly snapshotBasePath?: string,
   ) {}
 
   /**
@@ -97,10 +122,16 @@ export class ProductionToolGateway {
         success: false,
         output: null,
         error: `Governance denial [${decision.controlId ?? "GOVERNANCE_BLOCKED"}]: ${decision.reason}`,
-        ...(decision.requiresHumanApproval !== undefined ? { requiresHumanApproval: decision.requiresHumanApproval } : {}),
+        ...(decision.requiresHumanApproval !== undefined
+          ? { requiresHumanApproval: decision.requiresHumanApproval }
+          : {}),
         ...(decision.approvalId ? { approvalId: decision.approvalId } : {}),
-        ...(decision.approvalStatus ? { approvalStatus: decision.approvalStatus } : {}),
-        ...(decision.runStatusHint ? { runStatusHint: decision.runStatusHint } : {}),
+        ...(decision.approvalStatus
+          ? { approvalStatus: decision.approvalStatus }
+          : {}),
+        ...(decision.runStatusHint
+          ? { runStatusHint: decision.runStatusHint }
+          : {}),
         durationMs: Date.now() - startTime,
         bytesOutput: 0,
       };
@@ -137,9 +168,15 @@ export class ProductionToolGateway {
           throw new Error(`Unknown tool: ${toolName}`);
       }
 
-      const outputStr = typeof resultOutput === "string" ? resultOutput : JSON.stringify(resultOutput);
+      const outputStr =
+        typeof resultOutput === "string"
+          ? resultOutput
+          : JSON.stringify(resultOutput);
       const maxBytes = context.maxOutputBytes ?? 1024 * 1024;
-      const boundedOutput = outputStr.length > maxBytes ? outputStr.slice(0, maxBytes) + "\n...[truncated]" : resultOutput;
+      const boundedOutput =
+        outputStr.length > maxBytes
+          ? outputStr.slice(0, maxBytes) + "\n...[truncated]"
+          : resultOutput;
 
       return {
         success: true,
@@ -190,9 +227,18 @@ export class ProductionToolGateway {
     const normalized = path.normalize(filePath);
     const resolved = path.resolve(workspacePath, normalized);
     const normResolved = resolved.split("\\").join("/").toLowerCase();
-    const normBase = path.resolve(workspacePath).split("\\").join("/").toLowerCase();
-    const normBaseWithSlash = normBase.endsWith("/") ? normBase : normBase + "/";
-    if (normResolved !== normBase && !normResolved.startsWith(normBaseWithSlash)) {
+    const normBase = path
+      .resolve(workspacePath)
+      .split("\\")
+      .join("/")
+      .toLowerCase();
+    const normBaseWithSlash = normBase.endsWith("/")
+      ? normBase
+      : normBase + "/";
+    if (
+      normResolved !== normBase &&
+      !normResolved.startsWith(normBaseWithSlash)
+    ) {
       throw new Error(`Path traversal denied outside workspace: ${filePath}`);
     }
 
@@ -219,7 +265,9 @@ export class ProductionToolGateway {
       canonicalWorkspace = path.resolve(workspacePath);
     }
     const normCanonicalBase = normalizeCanonical(canonicalWorkspace);
-    const normCanonicalBaseWithSlash = normCanonicalBase.endsWith("/") ? normCanonicalBase : normCanonicalBase + "/";
+    const normCanonicalBaseWithSlash = normCanonicalBase.endsWith("/")
+      ? normCanonicalBase
+      : normCanonicalBase + "/";
 
     // 3. For existing targets, validate canonical target
     if (fs.existsSync(resolved)) {
@@ -227,11 +275,18 @@ export class ProductionToolGateway {
       try {
         canonicalTarget = canonicalRealpath(resolved);
       } catch (err: any) {
-        throw new Error(`Path traversal denied outside workspace (failed to canonicalize): ${filePath}`);
+        throw new Error(
+          `Path traversal denied outside workspace (failed to canonicalize): ${filePath}`,
+        );
       }
       const normCanonicalTarget = normalizeCanonical(canonicalTarget);
-      if (normCanonicalTarget !== normCanonicalBase && !normCanonicalTarget.startsWith(normCanonicalBaseWithSlash)) {
-        throw new Error(`Path traversal denied outside workspace (canonical symlink escape): ${filePath}`);
+      if (
+        normCanonicalTarget !== normCanonicalBase &&
+        !normCanonicalTarget.startsWith(normCanonicalBaseWithSlash)
+      ) {
+        throw new Error(
+          `Path traversal denied outside workspace (canonical symlink escape): ${filePath}`,
+        );
       }
     } else {
       // 4. For non-existent targets, locate nearest existing ancestor and validate canonical path
@@ -250,26 +305,40 @@ export class ProductionToolGateway {
       }
 
       if (!existingAncestor) {
-        throw new Error(`Path traversal denied outside workspace (no valid existing ancestor): ${filePath}`);
+        throw new Error(
+          `Path traversal denied outside workspace (no valid existing ancestor): ${filePath}`,
+        );
       }
 
       let canonicalAncestor: string;
       try {
         canonicalAncestor = canonicalRealpath(existingAncestor);
       } catch (err: any) {
-        throw new Error(`Path traversal denied outside workspace (failed to canonicalize ancestor): ${filePath}`);
+        throw new Error(
+          `Path traversal denied outside workspace (failed to canonicalize ancestor): ${filePath}`,
+        );
       }
 
       const normCanonicalAncestor = normalizeCanonical(canonicalAncestor);
-      if (normCanonicalAncestor !== normCanonicalBase && !normCanonicalAncestor.startsWith(normCanonicalBaseWithSlash)) {
-        throw new Error(`Path traversal denied outside workspace (symlink ancestor escape): ${filePath}`);
+      if (
+        normCanonicalAncestor !== normCanonicalBase &&
+        !normCanonicalAncestor.startsWith(normCanonicalBaseWithSlash)
+      ) {
+        throw new Error(
+          `Path traversal denied outside workspace (symlink ancestor escape): ${filePath}`,
+        );
       }
 
       const relFromAncestor = path.relative(existingAncestor, resolved);
       const canonicalTarget = path.resolve(canonicalAncestor, relFromAncestor);
       const normCanonicalTarget = normalizeCanonical(canonicalTarget);
-      if (normCanonicalTarget !== normCanonicalBase && !normCanonicalTarget.startsWith(normCanonicalBaseWithSlash)) {
-        throw new Error(`Path traversal denied outside workspace (canonical target escape): ${filePath}`);
+      if (
+        normCanonicalTarget !== normCanonicalBase &&
+        !normCanonicalTarget.startsWith(normCanonicalBaseWithSlash)
+      ) {
+        throw new Error(
+          `Path traversal denied outside workspace (canonical target escape): ${filePath}`,
+        );
       }
     }
 
@@ -277,7 +346,10 @@ export class ProductionToolGateway {
   }
 
   // --- Tool 1: read_file ---
-  private async toolReadFile(input: Record<string, unknown>, context: ToolExecutionContext): Promise<string> {
+  private async toolReadFile(
+    input: Record<string, unknown>,
+    context: ToolExecutionContext,
+  ): Promise<string> {
     const rawPath = String(input["path"] || input["filePath"] || "");
     const safePath = this.resolveSafePath(rawPath, context.workspacePath);
 
@@ -309,9 +381,10 @@ export class ProductionToolGateway {
     const results: Array<{ file: string; line: number; text: string }> = [];
 
     const rawPath = String(input["path"] || input["filePath"] || "");
-    const startDir = rawPath && rawPath !== "."
-      ? this.resolveSafePath(rawPath, context.workspacePath)
-      : context.workspacePath;
+    const startDir =
+      rawPath && rawPath !== "."
+        ? this.resolveSafePath(rawPath, context.workspacePath)
+        : context.workspacePath;
 
     if (!fs.existsSync(startDir)) {
       throw new Error(`Directory not found: ${rawPath}`);
@@ -349,7 +422,9 @@ export class ProductionToolGateway {
             lines.forEach((line, idx) => {
               if (regex.test(line) && results.length < 50) {
                 results.push({
-                  file: path.relative(context.workspacePath, full).replace(/\\/g, "/"),
+                  file: path
+                    .relative(context.workspacePath, full)
+                    .replace(/\\/g, "/"),
                   line: idx + 1,
                   text: line.trim(),
                 });
@@ -369,10 +444,15 @@ export class ProductionToolGateway {
   // --- Tool 3: git_status ---
   private async toolGitStatus(context: ToolExecutionContext): Promise<string> {
     try {
-      const { stdout } = await execFileAsync("git", ["status", "--porcelain"], {
-        cwd: context.workspacePath,
-        timeout: context.timeoutMs ?? 15000,
-      });
+      const gitBin = await resolveGitExecutable();
+      const { stdout } = await execFileAsync(
+        gitBin,
+        ["status", "--porcelain"],
+        {
+          cwd: context.workspacePath,
+          timeout: context.timeoutMs ?? 15000,
+        },
+      );
       return stdout.trim();
     } catch {
       return "Working directory clean or not a git repository.";
@@ -380,21 +460,44 @@ export class ProductionToolGateway {
   }
 
   // --- Tool 4: git_diff ---
-  private async toolGitDiff(input: Record<string, unknown>, context: ToolExecutionContext): Promise<string> {
-    const targetFile = input["path"] ? [String(input["path"])] : [];
+  private async toolGitDiff(
+    input: Record<string, unknown>,
+    context: ToolExecutionContext,
+  ): Promise<string> {
+    const rawPath = input["path"];
+    let targetArgs: string[] = [];
+    if (rawPath !== undefined && rawPath !== null && rawPath !== "") {
+      if (typeof rawPath !== "string") {
+        throw new Error("Invalid path parameter for git_diff");
+      }
+      const trimmed = rawPath.trim();
+      if (trimmed.length > 0) {
+        const safePath = this.resolveSafePath(trimmed, context.workspacePath);
+        const rel = path
+          .relative(path.resolve(context.workspacePath), safePath)
+          .replace(/\\/g, "/");
+        targetArgs = rel && rel !== "." ? ["--", rel] : [];
+      }
+    }
     try {
-      const { stdout } = await execFileAsync("git", ["diff", ...targetFile], {
+      const gitBin = await resolveGitExecutable();
+      const { stdout } = await execFileAsync(gitBin, ["diff", ...targetArgs], {
         cwd: context.workspacePath,
         timeout: context.timeoutMs ?? 15000,
       });
       return stdout;
-    } catch {
-      return "";
+    } catch (err) {
+      throw new Error(
+        `git_diff failed in ${context.workspacePath}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
   // --- Tool 5: write_file ---
-  private async toolWriteFile(input: Record<string, unknown>, context: ToolExecutionContext): Promise<{ path: string; bytesWritten: number }> {
+  private async toolWriteFile(
+    input: Record<string, unknown>,
+    context: ToolExecutionContext,
+  ): Promise<{ path: string; bytesWritten: number }> {
     const rawPath = String(input["path"] || input["filePath"] || "");
     const safePath = this.resolveSafePath(rawPath, context.workspacePath);
     const content = String(input["content"] ?? "");
@@ -424,7 +527,9 @@ export class ProductionToolGateway {
     const editor = new LineAnchoredEditor();
     const rawPath = String(input["path"] || input["filePath"] || "");
     const safePath = this.resolveSafePath(rawPath, context.workspacePath);
-    const relPath = path.relative(context.workspacePath, safePath).replace(/\\/g, "/");
+    const relPath = path
+      .relative(context.workspacePath, safePath)
+      .replace(/\\/g, "/");
 
     let mutationOptions: LineAnchoredMutationOptions | undefined;
 
@@ -433,41 +538,62 @@ export class ProductionToolGateway {
         throw new GovernedWamiRequiredError(
           context.runId ?? "unknown",
           relPath,
-          "Governed repair execution requires MutationIntentStorePort for WAMI persistence"
+          "Governed repair execution requires MutationIntentStorePort for WAMI persistence",
         );
       }
-      if (!context.runId || typeof context.runId !== "string" || context.runId.trim().length === 0) {
+      if (
+        !context.runId ||
+        typeof context.runId !== "string" ||
+        context.runId.trim().length === 0
+      ) {
         throw new GovernedWamiRequiredError(
           context.runId ?? "unknown",
           relPath,
-          "Governed repair execution requires non-empty valid runId"
+          "Governed repair execution requires non-empty valid runId",
         );
       }
-      if (!context.subjectId || typeof context.subjectId !== "string" || context.subjectId.trim().length === 0) {
+      if (
+        !context.subjectId ||
+        typeof context.subjectId !== "string" ||
+        context.subjectId.trim().length === 0
+      ) {
         throw new GovernedWamiRequiredError(
           context.runId,
           relPath,
-          "Governed repair execution requires non-empty valid worker/subjectId"
+          "Governed repair execution requires non-empty valid worker/subjectId",
         );
       }
-      if (!context.fenceId || typeof context.fenceId !== "string" || context.fenceId.trim().length === 0) {
+      if (
+        !context.fenceId ||
+        typeof context.fenceId !== "string" ||
+        context.fenceId.trim().length === 0
+      ) {
         throw new GovernedWamiRequiredError(
           context.runId,
           relPath,
-          "Governed repair execution requires non-empty valid lease/fenceId"
+          "Governed repair execution requires non-empty valid lease/fenceId",
         );
       }
-      if (!context.workspacePath || typeof context.workspacePath !== "string" || context.workspacePath.trim().length === 0) {
+      if (
+        !context.workspacePath ||
+        typeof context.workspacePath !== "string" ||
+        context.workspacePath.trim().length === 0
+      ) {
         throw new GovernedWamiRequiredError(
           context.runId,
           relPath,
-          "Governed repair execution requires valid workspacePath"
+          "Governed repair execution requires valid workspacePath",
         );
       }
       const snapshotDir =
         context.snapshotBasePath ??
         this.snapshotBasePath ??
-        path.resolve(context.workspacePath, ".emerald", "snapshots", context.runId);
+        path.resolve(
+          context.workspacePath,
+          ".emerald",
+          "snapshots",
+          context.runId,
+        );
 
       mutationOptions = {
         runId: context.runId,
@@ -486,7 +612,12 @@ export class ProductionToolGateway {
       const snapshotDir =
         context.snapshotBasePath ??
         this.snapshotBasePath ??
-        path.resolve(context.workspacePath, ".emerald", "snapshots", context.runId);
+        path.resolve(
+          context.workspacePath,
+          ".emerald",
+          "snapshots",
+          context.runId,
+        );
 
       mutationOptions = {
         runId: context.runId,
@@ -506,14 +637,24 @@ export class ProductionToolGateway {
     context: ToolExecutionContext,
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     const cmd = String(input["command"] || "");
-    const rawArgs = Array.isArray(input["args"]) ? input["args"] : Array.isArray(input["argv"]) ? input["argv"] : [];
+    const rawArgs = Array.isArray(input["args"])
+      ? input["args"]
+      : Array.isArray(input["argv"])
+        ? input["argv"]
+        : [];
     const args = rawArgs.map((a) => String(a));
 
     // Security: sanitize against null bytes and command injection
     if (cmd.includes("\0") || args.some((a) => a.includes("\0"))) {
       throw new Error("Null bytes denied in run_command");
     }
-    if (cmd.includes(";") || cmd.includes("&") || cmd.includes("|") || cmd.includes("`") || cmd.includes("$")) {
+    if (
+      cmd.includes(";") ||
+      cmd.includes("&") ||
+      cmd.includes("|") ||
+      cmd.includes("`") ||
+      cmd.includes("$")
+    ) {
       throw new Error(`Shell metacharacters denied in run_command: ${cmd}`);
     }
 

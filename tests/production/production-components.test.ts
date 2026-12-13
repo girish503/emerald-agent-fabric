@@ -471,6 +471,19 @@ describe("Emerald Production Build V1: Components", () => {
         }
       }
     });
+
+    it("6.9 git_diff blocks path traversal and prevents git CLI flag injection", async () => {
+      const travRes = await tools.executeTool("git_diff", { path: "../../outside.txt" }, toolCtx);
+      expect(travRes.success).toBe(false);
+      expect(travRes.error).toContain("traversal");
+
+      const outputFile = path.join(tempDir, "injected-diff-output.txt");
+      const flagRes = await tools.executeTool("git_diff", { path: `--output=${outputFile}` }, toolCtx);
+      expect(fs.existsSync(outputFile)).toBe(false);
+      if (flagRes.success) {
+        expect(flagRes.output).toBe("");
+      }
+    });
   });
 
   // ============================================================================

@@ -32,6 +32,31 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+
+let cachedGitExecutable: string | undefined;
+function getGitExecutable(): string {
+  if (cachedGitExecutable) return cachedGitExecutable;
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:/Program Files/Git/bin/git.exe",
+          "C:/Program Files/Git/cmd/git.exe",
+          "git.exe",
+          "git",
+        ]
+      : ["git"];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore" });
+      cachedGitExecutable = candidate;
+      return candidate;
+    } catch {
+      // Fall through to the next candidate; PATH can expose a blocked git shim.
+    }
+  }
+  throw new Error("No usable git executable found");
+}
+const gitExecutable = getGitExecutable();
 import { LineAnchoredEditor } from "../../src/production/repair/line-anchored-editor.js";
 import { ProductionToolGateway } from "../../src/tools/production-tools.js";
 import { ProductionGovernanceFacade } from "../../src/governance/production-governance-facade.js";
@@ -79,7 +104,9 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
     expect(result.applied).toBe(true);
 
     const updatedContent = fs.readFileSync(filePath, "utf8");
-    expect(updatedContent).toBe(`function auth() {\n  return { approved: true };\n}\nmodule.exports = { auth };\n`);
+    expect(updatedContent).toBe(
+      `function auth() {\n  return { approved: true };\n}\nmodule.exports = { auth };\n`,
+    );
   });
 
   // 2. Preservation of all unrelated file content byte-for-byte
@@ -158,7 +185,8 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
           path: "version.js",
           searchAnchor: `const VER = "1.0.0";`,
           replacementText: `const VER = "2.0.0";`,
-          expectedDigest: "0000000000000000000000000000000000000000000000000000000000000000",
+          expectedDigest:
+            "0000000000000000000000000000000000000000000000000000000000000000",
         },
         tempDir,
       ),
@@ -217,7 +245,10 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
     );
 
     // 6d. Absolute path outside workspace
-    const outsideAbs = process.platform === "win32" ? "Z:\\outside\\secret.txt" : "/outside/secret.txt";
+    const outsideAbs =
+      process.platform === "win32"
+        ? "Z:\\outside\\secret.txt"
+        : "/outside/secret.txt";
     expect(() =>
       editor.applyEdit(
         {
@@ -234,7 +265,9 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
 
     // 6e. Valid relative path inside workspace remains accepted
     const validRel = "sub/valid.txt";
-    expect(editor.resolveSafePath(validRel, tempDir)).toBe(path.resolve(tempDir, validRel));
+    expect(editor.resolveSafePath(validRel, tempDir)).toBe(
+      path.resolve(tempDir, validRel),
+    );
 
     // 6f. Workspace root remains accepted
     expect(editor.resolveSafePath(".", tempDir)).toBe(path.resolve(tempDir));
@@ -244,7 +277,10 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
   it("7. should enforce capability fence permission for edit_file_anchor", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
     const testFence: CapabilityFence = {
@@ -308,7 +344,10 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
   it("8. should evaluate governance before any disk mutation occurs", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
     // Unregistered fence = fail closed
@@ -380,7 +419,9 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
     const filesInDir = fs.readdirSync(tempDir);
     const tempFiles = filesInDir.filter((f) => f.startsWith(".tmp."));
     expect(tempFiles.length).toBe(0);
-    expect(fs.readFileSync(filePath, "utf8")).toBe(`line1;\nline2_replaced;\nline3;\n`);
+    expect(fs.readFileSync(filePath, "utf8")).toBe(
+      `line1;\nline2_replaced;\nline3;\n`,
+    );
   });
 
   // 11. Correct original and resulting digest recording
@@ -389,9 +430,13 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
     const initialText = `const VAL = 42;\n`;
     fs.writeFileSync(filePath, initialText, "utf8");
 
-    const expectedOrig = createHash("sha256").update(initialText, "utf8").digest("hex");
+    const expectedOrig = createHash("sha256")
+      .update(initialText, "utf8")
+      .digest("hex");
     const expectedNewText = `const VAL = 100;\n`;
-    const expectedRes = createHash("sha256").update(expectedNewText, "utf8").digest("hex");
+    const expectedRes = createHash("sha256")
+      .update(expectedNewText, "utf8")
+      .digest("hex");
 
     const result = editor.applyEdit(
       {
@@ -487,8 +532,12 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
     expect(sweep1.anchoredEditObservations).toBeDefined();
     expect(sweep1.anchoredEditObservations?.length).toBe(1);
     expect(sweep1.anchoredEditObservations![0]!.path).toBe("auth.js");
-    expect(sweep1.anchoredEditObservations![0]!.originalDigest).toBe("orig-1234");
-    expect(sweep1.anchoredEditObservations![0]!.resultingDigest).toBe("new-5678");
+    expect(sweep1.anchoredEditObservations![0]!.originalDigest).toBe(
+      "orig-1234",
+    );
+    expect(sweep1.anchoredEditObservations![0]!.resultingDigest).toBe(
+      "new-5678",
+    );
 
     // Byte-for-byte replay equality
     expect(sweep1).toEqual(sweep2);
@@ -498,16 +547,32 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
   // 14. No automatic commits or pushes
   it("14. should guarantee that no git commits or pushes are executed during anchored edits", () => {
     // Initialize git repo in tempDir
-    execFileSync("git", ["init"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "test@emerald.local"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.name", "Emerald Test"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["init"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(
+      gitExecutable,
+      ["config", "user.email", "test@emerald.local"],
+      { cwd: tempDir, stdio: "ignore" },
+    );
+    execFileSync(gitExecutable, ["config", "user.name", "Emerald Test"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
 
     const file = path.join(tempDir, "tracked.js");
     fs.writeFileSync(file, `const foo = 1;\n`, "utf8");
-    execFileSync("git", ["add", "tracked.js"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "initial commit"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["add", "tracked.js"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
+    execFileSync(gitExecutable, ["commit", "-m", "initial commit"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
 
-    const headBefore = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tempDir, encoding: "utf8" }).trim();
+    const headBefore = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    }).trim();
 
     editor.applyEdit(
       {
@@ -518,10 +583,16 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
       tempDir,
     );
 
-    const headAfter = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tempDir, encoding: "utf8" }).trim();
+    const headAfter = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    }).trim();
     expect(headBefore).toBe(headAfter); // Zero git commits executed
 
-    const status = execFileSync("git", ["status", "--porcelain"], { cwd: tempDir, encoding: "utf8" });
+    const status = execFileSync(gitExecutable, ["status", "--porcelain"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    });
     expect(status).toContain("M tracked.js"); // Uncommitted working tree modification
   });
 
@@ -542,7 +613,9 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
       tempDir,
     );
 
-    expect(fs.readFileSync(userFile, "utf8")).toBe("UNTRACKED_USER_MODIFICATION");
+    expect(fs.readFileSync(userFile, "utf8")).toBe(
+      "UNTRACKED_USER_MODIFICATION",
+    );
     expect(fs.readFileSync(targetFile, "utf8")).toBe("val = 2;");
   });
 
@@ -550,7 +623,10 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
   it("16. should maintain write_file alongside edit_file_anchor for full-file replacement", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
     const fullFence: CapabilityFence = {
@@ -595,18 +671,30 @@ describe("LineAnchoredEditor Focused Verification Suite", () => {
     };
 
     // 1. write_file to create new file
-    const writeRes = await gateway.executeTool("write_file", { path: "new.js", content: "const A = 1;\n" }, ctx);
+    const writeRes = await gateway.executeTool(
+      "write_file",
+      { path: "new.js", content: "const A = 1;\n" },
+      ctx,
+    );
     expect(writeRes.success).toBe(true);
-    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe("const A = 1;\n");
+    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe(
+      "const A = 1;\n",
+    );
 
     // 2. edit_file_anchor to surgically edit
     const editRes = await gateway.executeTool(
       "edit_file_anchor",
-      { path: "new.js", searchAnchor: "const A = 1;", replacementText: "const A = 2;" },
+      {
+        path: "new.js",
+        searchAnchor: "const A = 1;",
+        replacementText: "const A = 2;",
+      },
       ctx,
     );
     expect(editRes.success).toBe(true);
-    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe("const A = 2;\n");
+    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe(
+      "const A = 2;\n",
+    );
   });
 
   // 17. No regression to V1.3 repair orchestration

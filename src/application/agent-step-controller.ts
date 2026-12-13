@@ -36,7 +36,11 @@ import {
   estimateTokens,
   validateObservation,
 } from "../domain/context.js";
-import { redactSensitiveData, computeCanonicalHash, canonicalJsonStringify } from "../domain/canonical-hash.js";
+import {
+  redactSensitiveData,
+  computeCanonicalHash,
+  canonicalJsonStringify,
+} from "../domain/canonical-hash.js";
 import {
   ContextBudgetExceededError,
   LeaseExpiredError,
@@ -54,7 +58,12 @@ import {
   type ModelInferenceTelemetryPayload,
 } from "../domain/events.js";
 import { ProposalRejectionReason } from "../domain/action-proposal.js";
-import { defaultGovernedToolRegistry, ExtendedToolName, ToolName, type ToolDefinition } from "../domain/tool.js";
+import {
+  defaultGovernedToolRegistry,
+  ExtendedToolName,
+  ToolName,
+  type ToolDefinition,
+} from "../domain/tool.js";
 import {
   createOutputPayloadEvidence,
   createProcessExitEvidence,
@@ -65,7 +74,10 @@ import {
   type VerificationResult,
   type CleanRoomVerificationSpec,
 } from "../domain/verification.js";
-import type { CleanRoomVerificationOutcome, CleanRoomVerifier } from "./clean-room-verifier.js";
+import type {
+  CleanRoomVerificationOutcome,
+  CleanRoomVerifier,
+} from "./clean-room-verifier.js";
 import type { MissionContract } from "../domain/mission-contract.js";
 import type { RunCommandOutput } from "../domain/tool-schemas.js";
 import {
@@ -80,7 +92,10 @@ import {
   type ReflexEvidence,
 } from "../domain/reflex-evidence.js";
 import { ClockPort, SystemClock } from "../ports/clock.port.js";
-import { type LeaseFencingCheck, StateStorePort } from "../ports/state-store.port.js";
+import {
+  type LeaseFencingCheck,
+  StateStorePort,
+} from "../ports/state-store.port.js";
 import { ToolRegistryPort } from "../ports/tool-registry.port.js";
 import { ContextSourcePort } from "../ports/context-source.port.js";
 import {
@@ -185,24 +200,25 @@ export const DEFAULT_MAX_CONSECUTIVE_INEFFECTIVE_EDITS = 3;
 export const DEFAULT_MAX_VERIFICATION_ACTIONS = 5;
 export const DEFAULT_MAX_VERIFICATION_WALL_CLOCK_MS = 60_000;
 
-export const DEFAULT_STEP_CONTROLLER_BUDGET: StepControllerBudget = Object.freeze({
-  maxSteps: 10,
-  maxWallClockMs: 60_000,
-  maxActions: 10,
-  maxConsecutiveFailures: 3,
-  maxProposalRejections: 3,
-  maxConsecutiveIdenticalReads: DEFAULT_MAX_CONSECUTIVE_IDENTICAL_READS,
-  maxConsecutiveIdenticalWrites: DEFAULT_MAX_CONSECUTIVE_IDENTICAL_WRITES,
-  maxConsecutiveIneffectiveEdits: DEFAULT_MAX_CONSECUTIVE_INEFFECTIVE_EDITS,
-  maxConsecutiveCycleRepetitions: DEFAULT_MAX_CONSECUTIVE_CYCLE_REPETITIONS,
-  maxCycleLength: DEFAULT_MAX_CYCLE_LENGTH,
-  enableProgressLoopDetection: true,
-  enableIntermediateTestFeedback: true,
-  enablePostPassVerificationLatch: true,
-  enableCheckpointing: true,
-  maxVerificationActions: DEFAULT_MAX_VERIFICATION_ACTIONS,
-  maxVerificationWallClockMs: DEFAULT_MAX_VERIFICATION_WALL_CLOCK_MS,
-});
+export const DEFAULT_STEP_CONTROLLER_BUDGET: StepControllerBudget =
+  Object.freeze({
+    maxSteps: 10,
+    maxWallClockMs: 60_000,
+    maxActions: 10,
+    maxConsecutiveFailures: 3,
+    maxProposalRejections: 3,
+    maxConsecutiveIdenticalReads: DEFAULT_MAX_CONSECUTIVE_IDENTICAL_READS,
+    maxConsecutiveIdenticalWrites: DEFAULT_MAX_CONSECUTIVE_IDENTICAL_WRITES,
+    maxConsecutiveIneffectiveEdits: DEFAULT_MAX_CONSECUTIVE_INEFFECTIVE_EDITS,
+    maxConsecutiveCycleRepetitions: DEFAULT_MAX_CONSECUTIVE_CYCLE_REPETITIONS,
+    maxCycleLength: DEFAULT_MAX_CYCLE_LENGTH,
+    enableProgressLoopDetection: true,
+    enableIntermediateTestFeedback: true,
+    enablePostPassVerificationLatch: true,
+    enableCheckpointing: true,
+    maxVerificationActions: DEFAULT_MAX_VERIFICATION_ACTIONS,
+    maxVerificationWallClockMs: DEFAULT_MAX_VERIFICATION_WALL_CLOCK_MS,
+  });
 
 export const MAX_REJECTION_FEEDBACK_CHARS = 512;
 export const REPEATED_IDENTICAL_READ_ADVISORY_THRESHOLD = 2;
@@ -274,13 +290,18 @@ export function deriveActionableValidationGuidance(options: {
   if (options.rejectionReason === "NOOP_EDIT_DISALLOWED") {
     const payload = options.inputPayload as Record<string, unknown> | null;
     const searchAnchor =
-      typeof payload?.searchAnchor === "string" ? payload.searchAnchor : undefined;
-    if (searchAnchor !== undefined && isOversizedWholeFileAnchor(searchAnchor)) {
+      typeof payload?.searchAnchor === "string"
+        ? payload.searchAnchor
+        : undefined;
+    if (
+      searchAnchor !== undefined &&
+      isOversizedWholeFileAnchor(searchAnchor)
+    ) {
       return (
         "edit_file proposal rejected: The entire source file (or an oversized multi-declaration block) was submitted as both 'searchAnchor' and 'replacementText'. " +
         "Do NOT submit the whole file. 'searchAnchor' must contain ONLY a small, exact literal source fragment (1-3 lines) around the intended change. " +
         "'replacementText' must be different and provide ONLY the corrected fragment. The rest of the file remains untouched automatically. " +
-        "Generic example: searchAnchor: \"const discount = rate * 0.1;\", replacementText: \"const discount = rate * 0.15;\"."
+        'Generic example: searchAnchor: "const discount = rate * 0.1;", replacementText: "const discount = rate * 0.15;".'
       );
     }
     return "edit_file proposal rejected: 'searchAnchor' and 'replacementText' are identical. A localized edit must specify a different 'replacementText' that modifies the target file. Choose a small, unique literal code anchor around the bug and provide the corrected replacement.";
@@ -323,7 +344,9 @@ export function deriveActionableValidationGuidance(options: {
     typeof options.inputPayload === "object" &&
     !Array.isArray(options.inputPayload)
   ) {
-    const payloadKeys = Object.keys(options.inputPayload as Record<string, unknown>);
+    const payloadKeys = Object.keys(
+      options.inputPayload as Record<string, unknown>,
+    );
     for (const key of payloadKeys) {
       if (key in toolMappings) {
         const expectedField = toolMappings[key];
@@ -333,7 +356,10 @@ export function deriveActionableValidationGuidance(options: {
   }
 
   // 2. Inspect validatorMessage for referenced unrecognized keys matching known aliases
-  if (options.validatorMessage && typeof options.validatorMessage === "string") {
+  if (
+    options.validatorMessage &&
+    typeof options.validatorMessage === "string"
+  ) {
     for (const [aliasKey, expectedField] of Object.entries(toolMappings)) {
       if (
         options.validatorMessage.includes(`'${aliasKey}'`) ||
@@ -359,7 +385,7 @@ export function sanitizeRejectionMessage(text: string): string {
   }
   let result = text.replace(
     /-----BEGIN[A-Z\s]+PRIVATE KEY-----[\s\S]*?-----END[A-Z\s]+PRIVATE KEY-----/g,
-    "[REDACTED_PRIVATE_KEY]"
+    "[REDACTED_PRIVATE_KEY]",
   );
   result = result.replace(/Bearer\s+[A-Za-z0-9\-_.]+/gi, "Bearer [REDACTED]");
   result = result.replace(
@@ -367,7 +393,7 @@ export function sanitizeRejectionMessage(text: string): string {
     (match) => {
       const parts = match.split(/[:=]/);
       return `${parts[0]}: "[REDACTED]"`;
-    }
+    },
   );
   return result;
 }
@@ -426,7 +452,7 @@ export function parseAssertionEvidence(params: {
 
   // Pattern 1: Node assert diff (e.g. "undefined !== [ 255, 255, 255 ]" or "6 !== 5")
   const nodeDiffMatch = combined.match(
-    /(?:Expected values to be strictly (?:deep-)?equal:\s*)?([^\r\n]+?)\s*!==\s*([^\r\n]+)/
+    /(?:Expected values to be strictly (?:deep-)?equal:\s*)?([^\r\n]+?)\s*!==\s*([^\r\n]+)/,
   );
   if (nodeDiffMatch && nodeDiffMatch[1] && nodeDiffMatch[2]) {
     actualValue = nodeDiffMatch[1].trim().slice(0, 120);
@@ -444,12 +470,19 @@ export function parseAssertionEvidence(params: {
   if (!assertionKind) {
     const vitestExpectedMatch = combined.match(/- Expected\s*:\s*([^\r\n]+)/i);
     const vitestReceivedMatch = combined.match(/\+ Received\s*:\s*([^\r\n]+)/i);
-    if (vitestExpectedMatch && vitestReceivedMatch && vitestExpectedMatch[1] && vitestReceivedMatch[1]) {
+    if (
+      vitestExpectedMatch &&
+      vitestReceivedMatch &&
+      vitestExpectedMatch[1] &&
+      vitestReceivedMatch[1]
+    ) {
       expectedValue = vitestExpectedMatch[1].trim().slice(0, 120);
       actualValue = vitestReceivedMatch[1].trim().slice(0, 120);
       assertionKind = "DIFF_EQUAL";
     } else {
-      const toBeMatch = combined.match(/expected\s+([^\r\n]+?)\s+to (?:be|equal)\s+([^\r\n]+)/i);
+      const toBeMatch = combined.match(
+        /expected\s+([^\r\n]+?)\s+to (?:be|equal)\s+([^\r\n]+)/i,
+      );
       if (toBeMatch && toBeMatch[1] && toBeMatch[2]) {
         actualValue = toBeMatch[1].trim().slice(0, 120);
         expectedValue = toBeMatch[2].trim().slice(0, 120);
@@ -459,13 +492,21 @@ export function parseAssertionEvidence(params: {
   }
 
   // Pattern 3: Node assert.throws missing exception
-  if (!assertionKind && (combined.includes("Missing expected exception") || combined.includes("Expected function to throw"))) {
+  if (
+    !assertionKind &&
+    (combined.includes("Missing expected exception") ||
+      combined.includes("Expected function to throw"))
+  ) {
     assertionKind = "THROWS";
   }
 
   // Pattern 4: Generic unhandled error or exception
   if (!assertionKind) {
-    if (combined.includes("Error:") || combined.includes("AssertionError") || combined.includes("throw ")) {
+    if (
+      combined.includes("Error:") ||
+      combined.includes("AssertionError") ||
+      combined.includes("throw ")
+    ) {
       assertionKind = "ERROR";
     } else {
       return null;
@@ -518,7 +559,10 @@ export function parseAssertionEvidence(params: {
   if (testFile && testLine && params.workspaceHostPath) {
     try {
       const editor = new LineAnchoredEditor();
-      const safeTestPath = editor.resolveSafePath(testFile, params.workspaceHostPath);
+      const safeTestPath = editor.resolveSafePath(
+        testFile,
+        params.workspaceHostPath,
+      );
       if (fsSync.existsSync(safeTestPath)) {
         const testContent = fsSync.readFileSync(safeTestPath, "utf-8");
         const lines = testContent.split(/\r?\n/);
@@ -527,11 +571,15 @@ export function parseAssertionEvidence(params: {
 
           // Pattern A: assert.throws
           const throwsMatch = testCodeLine.match(
-            /assert\.throws\(\s*(?:\(\)\s*=>\s*|\bfunction\s*\(\)\s*\{\s*(?:return\s*)?)?([\s\S]+?)\s*(?:\}\s*)?\);?$/
+            /assert\.throws\(\s*(?:\(\)\s*=>\s*|\bfunction\s*\(\)\s*\{\s*(?:return\s*)?)?([\s\S]+?)\s*(?:\}\s*)?\);?$/,
           );
           if (throwsMatch && throwsMatch[1]) {
             let expr = throwsMatch[1].trim();
-            if (expr.endsWith(")") && (expr.match(/\(/g) || []).length < (expr.match(/\)/g) || []).length) {
+            if (
+              expr.endsWith(")") &&
+              (expr.match(/\(/g) || []).length <
+                (expr.match(/\)/g) || []).length
+            ) {
               expr = expr.slice(0, -1).trim();
             }
             failingExpression = expr.slice(0, 120);
@@ -539,7 +587,9 @@ export function parseAssertionEvidence(params: {
 
           // Pattern B: expect(expr).to...
           if (!failingExpression) {
-            const expectMatch = testCodeLine.match(/expect\(\s*([\s\S]+?)\s*\)\./);
+            const expectMatch = testCodeLine.match(
+              /expect\(\s*([\s\S]+?)\s*\)\./,
+            );
             if (expectMatch && expectMatch[1]) {
               failingExpression = expectMatch[1].trim().slice(0, 120);
             }
@@ -548,7 +598,7 @@ export function parseAssertionEvidence(params: {
           // Pattern C: assert.equal/strictEqual/deepStrictEqual(arg1, arg2...)
           if (!failingExpression) {
             const assertMatch = testCodeLine.match(
-              /assert\.(?:deepStrictEqual|strictEqual|equal|deepEqual|notStrictEqual|notDeepEqual)\(\s*/
+              /assert\.(?:deepStrictEqual|strictEqual|equal|deepEqual|notStrictEqual|notDeepEqual)\(\s*/,
             );
             if (assertMatch && assertMatch.index !== undefined) {
               const startIdx = assertMatch.index + assertMatch[0].length;
@@ -572,7 +622,11 @@ export function parseAssertionEvidence(params: {
                 }
                 if (char === "(") depthParen++;
                 else if (char === ")") {
-                  if (depthParen === 0 && depthBracket === 0 && depthBrace === 0) {
+                  if (
+                    depthParen === 0 &&
+                    depthBracket === 0 &&
+                    depthBrace === 0
+                  ) {
                     arg1End = i;
                     break;
                   }
@@ -581,19 +635,31 @@ export function parseAssertionEvidence(params: {
                 else if (char === "]") depthBracket--;
                 else if (char === "{") depthBrace++;
                 else if (char === "}") depthBrace--;
-                else if (char === "," && depthParen === 0 && depthBracket === 0 && depthBrace === 0) {
+                else if (
+                  char === "," &&
+                  depthParen === 0 &&
+                  depthBracket === 0 &&
+                  depthBrace === 0
+                ) {
                   arg1End = i;
                   break;
                 }
               }
 
               if (arg1End > startIdx) {
-                failingExpression = testCodeLine.slice(startIdx, arg1End).trim().slice(0, 120);
+                failingExpression = testCodeLine
+                  .slice(startIdx, arg1End)
+                  .trim()
+                  .slice(0, 120);
               }
             }
           }
 
-          if (!failingExpression && testCodeLine.length > 0 && testCodeLine.length <= 120) {
+          if (
+            !failingExpression &&
+            testCodeLine.length > 0 &&
+            testCodeLine.length <= 120
+          ) {
             failingExpression = testCodeLine;
           }
         }
@@ -609,11 +675,20 @@ export function parseAssertionEvidence(params: {
     const sourceLines = params.currentSourceContext
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter((l) => l.length > 0 && !l.startsWith("//") && !l.startsWith("/*") && !l.startsWith("*"));
+      .filter(
+        (l) =>
+          l.length > 0 &&
+          !l.startsWith("//") &&
+          !l.startsWith("/*") &&
+          !l.startsWith("*"),
+      );
 
     // Strategy A: Direct return value match (e.g. "return undefined" or "return 6")
     if (actualValue) {
-      const returnTarget = actualValue === "undefined" ? "return undefined" : `return ${actualValue}`;
+      const returnTarget =
+        actualValue === "undefined"
+          ? "return undefined"
+          : `return ${actualValue}`;
       const foundReturn = sourceLines.find((l) => l.includes(returnTarget));
       if (foundReturn) {
         matchedSourceStatement = foundReturn.slice(0, 160);
@@ -629,7 +704,7 @@ export function parseAssertionEvidence(params: {
           (l) =>
             l.includes(`function ${funcName}`) ||
             l.includes(`${funcName} =`) ||
-            l.includes(`${funcName}(`)
+            l.includes(`${funcName}(`),
         );
         if (foundFunc) {
           matchedSourceStatement = foundFunc.slice(0, 160);
@@ -687,7 +762,9 @@ export function deriveVerificationRecoveryGuidance(params: {
     currentSourceContext: params.currentSourceContext,
   });
 
-  const assertionKind = parsed?.assertionKind || (params.classification === "TIMEOUT" ? "TIMEOUT" : "ERROR");
+  const assertionKind =
+    parsed?.assertionKind ||
+    (params.classification === "TIMEOUT" ? "TIMEOUT" : "ERROR");
   const actualValue = parsed?.actualValue;
   const expectedValue = parsed?.expectedValue;
   const testFile = parsed?.testFile;
@@ -699,7 +776,11 @@ export function deriveVerificationRecoveryGuidance(params: {
   let advisory = "";
   if (params.classification === "TIMEOUT") {
     advisory = `Intermediate test TIMED OUT after ${params.testDurationMs ?? 0}ms. Ensure that changes do not introduce infinite loops or unresolved promises.`;
-  } else if (failingExpression && actualValue !== undefined && expectedValue !== undefined) {
+  } else if (
+    failingExpression &&
+    actualValue !== undefined &&
+    expectedValue !== undefined
+  ) {
     advisory = `Intermediate test failed: '${failingExpression}' produced actual value ${actualValue} (expected ${expectedValue}).`;
   } else if (failingExpression) {
     advisory = `Intermediate test failed on '${failingExpression}'.`;
@@ -762,6 +843,24 @@ export type StepControllerTerminalReason =
   | "APPROVAL_REJECTED"
   | "APPROVAL_EXPIRED"
   | "REPAIR_EXHAUSTED";
+
+/** Maps an already-persisted terminal RunStatus to a truthful StepControllerTerminalReason. */
+function terminalReasonForPersistedRunStatus(
+  status: string,
+): StepControllerTerminalReason | null {
+  switch (status) {
+    case "COMPLETED":
+      return "COMPLETED";
+    case "CANCELLED":
+      return "CANCELLED";
+    case "TIMED_OUT":
+      return "MAX_WALL_CLOCK";
+    case "FAILED":
+      return "POLICY_DENIED";
+    default:
+      return null;
+  }
+}
 
 /**
  * Structured reason a completion proposal was not authorized. Never contains model output.
@@ -896,7 +995,6 @@ export interface AgentStepControllerOptions {
   readonly telemetry?: EmeraldLifecycleTelemetry;
 }
 
-
 export interface RunStepLoopParams {
   readonly runId: string;
   readonly workerId: string;
@@ -972,7 +1070,8 @@ export class AgentStepController {
     this.allowUnverifiedCompletion = options.allowUnverifiedCompletion ?? false;
     this.speculativePromotionGate = options.speculativePromotionGate;
     this.speculativePolicy = options.speculativePolicy;
-    this.enableDynamicToolFiltering = options.enableDynamicToolFiltering ?? false;
+    this.enableDynamicToolFiltering =
+      options.enableDynamicToolFiltering ?? false;
     this.failedAnchorTracker =
       options.failedAnchorTracker ?? new FailedAnchorTracker();
     this.duplicateProposalDetector =
@@ -1014,13 +1113,19 @@ export class AgentStepController {
     this.scopedMemory =
       options.scopedMemory ??
       (typeof (this.stateStore as any).getScopedMemoryStore === "function"
-        ? new ScopedContextMemoryService((this.stateStore as any).getScopedMemoryStore(), {
-            clock: this.clock,
-            telemetry: this.telemetry,
-          })
+        ? new ScopedContextMemoryService(
+            (this.stateStore as any).getScopedMemoryStore(),
+            {
+              clock: this.clock,
+              telemetry: this.telemetry,
+            },
+          )
         : undefined);
-    this.boundedRepairLoop = options.boundedRepairLoop ?? new BoundedRepairLoopController();
-    this.productionVerifier = options.productionVerifier ?? new ProductionVerifier(this.clock, this.telemetry);
+    this.boundedRepairLoop =
+      options.boundedRepairLoop ?? new BoundedRepairLoopController();
+    this.productionVerifier =
+      options.productionVerifier ??
+      new ProductionVerifier(this.clock, this.telemetry);
   }
 
   getContextResidencyTracker(): ContextResidencyTracker {
@@ -1039,14 +1144,17 @@ export class AgentStepController {
     return this.postPassLatch;
   }
 
-  get promotionGate(): import("./speculative-promotion-gate.js").SpeculativePromotionGate | undefined {
+  get promotionGate():
+    | import("./speculative-promotion-gate.js").SpeculativePromotionGate
+    | undefined {
     return this.speculativePromotionGate;
   }
 
-  get runtimeSpeculativePolicy(): import("./runtime-speculative-execution-policy.js").RuntimeSpeculativeExecutionPolicy | undefined {
+  get runtimeSpeculativePolicy():
+    | import("./runtime-speculative-execution-policy.js").RuntimeSpeculativeExecutionPolicy
+    | undefined {
     return this.speculativePolicy;
   }
-
 
   /**
    * Executes the bounded autonomous step loop for an actively leased Run.
@@ -1057,10 +1165,18 @@ export class AgentStepController {
     if (!runId || typeof runId !== "string" || runId.trim().length === 0) {
       throw new Error("runStepLoop requires a non-empty runId");
     }
-    if (!workerId || typeof workerId !== "string" || workerId.trim().length === 0) {
+    if (
+      !workerId ||
+      typeof workerId !== "string" ||
+      workerId.trim().length === 0
+    ) {
       throw new Error("runStepLoop requires a non-empty workerId");
     }
-    if (!leaseId || typeof leaseId !== "string" || leaseId.trim().length === 0) {
+    if (
+      !leaseId ||
+      typeof leaseId !== "string" ||
+      leaseId.trim().length === 0
+    ) {
       throw new Error("runStepLoop requires a non-empty leaseId");
     }
 
@@ -1072,6 +1188,7 @@ export class AgentStepController {
       params.enableDynamicToolFiltering ?? this.enableDynamicToolFiltering;
 
     const startTime = this.clock.now().getTime();
+    this.contextResidencyTracker.clear();
     this.failedAnchorTracker.clearAll();
     this.duplicateProposalDetector.clearAll();
     this.postPassLatch.clear();
@@ -1087,7 +1204,7 @@ export class AgentStepController {
     if (existingActions && existingActions.length > 0) {
       this.progressLoopDetector.reconstructFromDurableHistory(
         existingActions,
-        (actionId) => this.stateStore.getAttemptsForAction(actionId)
+        (actionId) => this.stateStore.getAttemptsForAction(actionId),
       );
     }
     const transcript: StepTranscriptEntry[] = [];
@@ -1136,7 +1253,7 @@ export class AgentStepController {
     const assembleResult = (
       reason: StepControllerTerminalReason,
       message: string,
-      taskId: string
+      taskId: string,
     ): StepControllerResult => {
       const totalWallClockMs = this.clock.now().getTime() - startTime;
       const latestCheckpoint = this.stateStore.getLatestCheckpoint(runId);
@@ -1156,15 +1273,23 @@ export class AgentStepController {
         ...(lastContextSnapshot ? { lastContextSnapshot } : {}),
         postPassLatchSnapshot: this.postPassLatch.getSnapshot(),
         ...(latestCheckpoint ? { latestCheckpoint } : {}),
-        ...(pendingApprovalIdResult ? { pendingApprovalId: pendingApprovalIdResult } : {}),
-        ...(pendingApprovalOpResult ? { pendingApprovalOperation: pendingApprovalOpResult } : {}),
+        ...(pendingApprovalIdResult
+          ? { pendingApprovalId: pendingApprovalIdResult }
+          : {}),
+        ...(pendingApprovalOpResult
+          ? { pendingApprovalOperation: pendingApprovalOpResult }
+          : {}),
       });
     };
 
     // Initial pre-loop authoritative validation
     const initialRun = this.stateStore.getRun(runId);
     if (!initialRun) {
-      return assembleResult("LEASE_LOST", `Run '${runId}' not found in state store`, "unknown");
+      return assembleResult(
+        "LEASE_LOST",
+        `Run '${runId}' not found in state store`,
+        "unknown",
+      );
     }
     const taskId = initialRun.taskId;
     repairState = this.boundedRepairLoop.initCycle(taskId, runId);
@@ -1179,18 +1304,18 @@ export class AgentStepController {
           return assembleResult(
             "CONTRACT_REVOKED",
             `Run '${runId}' has no bound Mission Contract`,
-            taskId
+            taskId,
           );
         }
         const initialContract = this.stateStore.getContract(
           initialRun.contractBinding.contractId,
-          initialRun.contractBinding.version
+          initialRun.contractBinding.version,
         );
         if (!initialContract || initialContract.lifecycle.status !== "ACTIVE") {
           return assembleResult(
             "CONTRACT_REVOKED",
             `Bound Mission Contract '${initialRun.contractBinding.contractId}' is not ACTIVE`,
-            taskId
+            taskId,
           );
         }
 
@@ -1218,15 +1343,16 @@ export class AgentStepController {
               "COMPLETED",
               reconciliation.reason ??
                 "Run already verified by authoritative verification evidence (Scenario 12)",
-              taskId
+              taskId,
             );
           }
 
           if (reconciliation.status === "FAIL_CLOSED") {
             return assembleResult(
               "POLICY_DENIED",
-              reconciliation.reason ?? "Checkpoint reconciliation failed closed",
-              taskId
+              reconciliation.reason ??
+                "Checkpoint reconciliation failed closed",
+              taskId,
             );
           }
 
@@ -1236,9 +1362,10 @@ export class AgentStepController {
           // reconciled beyond the checkpoint is charged to the agent budget (conservative).
           verificationActionCount = Math.min(
             dState.verificationActionCount ?? 0,
-            reconciliation.reconciledActionCount
+            reconciliation.reconciledActionCount,
           );
-          agentActionCount = reconciliation.reconciledActionCount - verificationActionCount;
+          agentActionCount =
+            reconciliation.reconciledActionCount - verificationActionCount;
           consecutiveFailures = reconciliation.reconciledConsecutiveFailures;
           proposalRejections = dState.proposalRejections;
           consecutiveIdenticalReads = dState.consecutiveIdenticalReads;
@@ -1246,14 +1373,16 @@ export class AgentStepController {
           consecutiveIneffectiveEdits = dState.consecutiveIneffectiveEdits;
 
           if (dState.postPassLatchSnapshot) {
-            this.postPassLatch.restoreFromSnapshot(dState.postPassLatchSnapshot);
+            this.postPassLatch.restoreFromSnapshot(
+              dState.postPassLatchSnapshot,
+            );
           }
         } catch (err: unknown) {
           const errMsg = err instanceof Error ? err.message : String(err);
           return assembleResult(
             "POLICY_DENIED",
             `Checkpoint restoration rejected: ${errMsg}`,
-            taskId
+            taskId,
           );
         }
       }
@@ -1278,9 +1407,10 @@ export class AgentStepController {
 
     const persistLoopCheckpoint = (
       lastActionId?: string | null,
-      lastAttemptNumber?: number | null
+      lastAttemptNumber?: number | null,
     ) => {
-      if (!shouldPersistCheckpoints || checkpointAuthorityLostReason !== null) return;
+      if (!shouldPersistCheckpoints || checkpointAuthorityLostReason !== null)
+        return;
       currentCheckpointVersion++;
       if (lastActionId !== undefined) {
         currentLastActionId = lastActionId;
@@ -1322,10 +1452,16 @@ export class AgentStepController {
       if (!activeRun) {
         return `Run '${runId}' not found during loop step`;
       }
-      if (activeRun.leaseId !== leaseId || activeRun.currentWorkerId !== workerId) {
+      if (
+        activeRun.leaseId !== leaseId ||
+        activeRun.currentWorkerId !== workerId
+      ) {
         return `Worker lease ownership lost for run '${runId}' (expected lease: '${activeRun.leaseId}', held: '${leaseId}')`;
       }
-      if (activeRun.leaseExpiresAt && this.clock.nowIso() >= activeRun.leaseExpiresAt) {
+      if (
+        activeRun.leaseExpiresAt &&
+        this.clock.nowIso() >= activeRun.leaseExpiresAt
+      ) {
         return `Worker lease expired at '${activeRun.leaseExpiresAt}'`;
       }
       return null;
@@ -1340,27 +1476,29 @@ export class AgentStepController {
       const nowMs = this.clock.now().getTime();
       const elapsedMs = nowMs - startTime;
 
-      // 0. Check Lease Authority (Lease loss / expiry takes precedence over cancellation and timeout)
+      // 0. Check Lease Authority (a fenced checkpoint rejection takes precedence)
+      if (checkpointAuthorityLostReason !== null) {
+        return assembleResult(
+          "LEASE_LOST",
+          `Worker authority lost during checkpoint persistence: ${checkpointAuthorityLostReason}`,
+          taskId,
+        );
+      }
       const loopLeaseLossReason = hasActiveLeaseAuthority();
       if (loopLeaseLossReason !== null) {
         return assembleResult(
           "LEASE_LOST",
           `Autonomous loop fenced due to lost or expired lease: ${loopLeaseLossReason}`,
-          taskId
+          taskId,
         );
       }
 
       // 1. Check Cancellation
       if (params.abortSignal?.aborted) {
-        return assembleResult("CANCELLED", "Autonomous loop aborted by AbortSignal", taskId);
-      }
-
-      // 1b. A fenced checkpoint write was rejected: this worker no longer holds authority.
-      if (checkpointAuthorityLostReason !== null) {
         return assembleResult(
-          "LEASE_LOST",
-          `Worker authority lost during checkpoint persistence: ${checkpointAuthorityLostReason}`,
-          taskId
+          "CANCELLED",
+          "Autonomous loop aborted by AbortSignal",
+          taskId,
         );
       }
 
@@ -1369,7 +1507,7 @@ export class AgentStepController {
         return assembleResult(
           "MAX_WALL_CLOCK",
           `Wall clock ceiling reached (${elapsedMs}ms >= ${effectiveBudget.maxWallClockMs}ms)`,
-          taskId
+          taskId,
         );
       }
 
@@ -1378,7 +1516,7 @@ export class AgentStepController {
         return assembleResult(
           "MAX_STEPS",
           `Maximum reasoning steps ceiling reached (${stepCount} >= ${effectiveBudget.maxSteps})`,
-          taskId
+          taskId,
         );
       }
 
@@ -1391,19 +1529,28 @@ export class AgentStepController {
 
         const checkRun = this.stateStore.getRun(runId);
         const checkContract = checkRun?.contractBinding
-          ? this.stateStore.getContract(checkRun.contractBinding.contractId, checkRun.contractBinding.version)
+          ? this.stateStore.getContract(
+              checkRun.contractBinding.contractId,
+              checkRun.contractBinding.version,
+            )
           : null;
 
-        if (isVerificationStageEnabled && checkContract && (checkContract.spec.verificationSpecs?.length ?? 0) > 0) {
+        if (
+          isVerificationStageEnabled &&
+          checkContract &&
+          (checkContract.spec.verificationSpecs?.length ?? 0) > 0
+        ) {
           const stepStartTime = this.clock.now().getTime();
           const stepTimestamp = this.clock.nowIso();
-          const exhaustionSnapshot: ContextSnapshot = lastContextSnapshot ?? ContextEngine.build({
-            runId,
-            taskId,
-            candidates: [],
-            budget: params.contextBudget,
-            createdAt: stepTimestamp,
-          });
+          const exhaustionSnapshot: ContextSnapshot =
+            lastContextSnapshot ??
+            ContextEngine.build({
+              runId,
+              taskId,
+              candidates: [],
+              budget: params.contextBudget,
+              createdAt: stepTimestamp,
+            });
 
           const stageResult = await this.executeGovernedVerificationStage({
             runId,
@@ -1424,15 +1571,19 @@ export class AgentStepController {
             stepTimestamp,
             contextSnapshot: exhaustionSnapshot,
             transcript,
-            assembleResult: (reason, message) => assembleResult(reason, message, taskId),
+            assembleResult: (reason, message) =>
+              assembleResult(reason, message, taskId),
           });
 
           agentActionCount = stageResult.updatedAgentActionCount;
           verificationActionCount = stageResult.updatedVerificationActionCount;
-          if (!stageResult.terminalResult && stageResult.lastVerificationActionId) {
+          if (
+            !stageResult.terminalResult &&
+            stageResult.lastVerificationActionId
+          ) {
             persistLoopCheckpoint(
               stageResult.lastVerificationActionId,
-              stageResult.lastVerificationAttemptNumber ?? null
+              stageResult.lastVerificationAttemptNumber ?? null,
             );
           }
           consecutiveFailures = stageResult.updatedConsecutiveFailures;
@@ -1451,13 +1602,14 @@ export class AgentStepController {
           const verificationEvaluation = this.evaluateCompletionVerification(
             runId,
             checkContract,
-            completionContext
+            completionContext,
           );
           if (verificationEvaluation.leaseLost) {
             return assembleResult(
               "LEASE_LOST",
-              verificationEvaluation.failureReason ?? `Lease lost during completion verification`,
-              taskId
+              verificationEvaluation.failureReason ??
+                `Lease lost during completion verification`,
+              taskId,
             );
           }
 
@@ -1469,18 +1621,19 @@ export class AgentStepController {
                 contextHash: exhaustionSnapshot.contextHash,
                 contextEstimatedTokens: exhaustionSnapshot.totalEstimatedTokens,
                 contextBytes: exhaustionSnapshot.totalBytes,
-                contextObservationsCount: exhaustionSnapshot.observations.length,
+                contextObservationsCount:
+                  exhaustionSnapshot.observations.length,
                 finishReason: "GOAL_REACHED",
                 proposalValid: false,
                 durationMs: this.clock.now().getTime() - stepStartTime,
                 timestamp: stepTimestamp,
-              })
+              }),
             );
 
             return assembleResult(
               "COMPLETED",
               "Agent completed work and mandatory verification succeeded",
-              taskId
+              taskId,
             );
           }
         }
@@ -1488,7 +1641,7 @@ export class AgentStepController {
         return assembleResult(
           "MAX_ACTIONS",
           `Maximum agent action execution ceiling reached (${agentActionCount} >= ${effectiveBudget.maxActions})`,
-          taskId
+          taskId,
         );
       }
 
@@ -1497,7 +1650,7 @@ export class AgentStepController {
         return assembleResult(
           "MAX_PROPOSAL_REJECTIONS",
           `Maximum proposal rejections ceiling reached (${proposalRejections} >= ${effectiveBudget.maxProposalRejections})`,
-          taskId
+          taskId,
         );
       }
 
@@ -1506,7 +1659,7 @@ export class AgentStepController {
         return assembleResult(
           "MAX_FAILURES",
           `Maximum consecutive action failures ceiling reached (${consecutiveFailures} >= ${effectiveBudget.maxConsecutiveFailures})`,
-          taskId
+          taskId,
         );
       }
 
@@ -1523,7 +1676,10 @@ export class AgentStepController {
       const maxConsecutiveIdenticalWrites =
         effectiveBudget.maxConsecutiveIdenticalWrites ??
         DEFAULT_MAX_CONSECUTIVE_IDENTICAL_WRITES;
-      if (!stagnationReason && consecutiveIdenticalWrites >= maxConsecutiveIdenticalWrites) {
+      if (
+        !stagnationReason &&
+        consecutiveIdenticalWrites >= maxConsecutiveIdenticalWrites
+      ) {
         stagnationReason = `Execution loop halted due to stagnation: ${consecutiveIdenticalWrites} consecutive identical successful writes of '${lastSuccessfulWrite?.path ?? "unknown"}' without progress`;
       }
 
@@ -1531,7 +1687,10 @@ export class AgentStepController {
       const maxConsecutiveIneffectiveEdits =
         effectiveBudget.maxConsecutiveIneffectiveEdits ??
         DEFAULT_MAX_CONSECUTIVE_INEFFECTIVE_EDITS;
-      if (!stagnationReason && consecutiveIneffectiveEdits >= maxConsecutiveIneffectiveEdits) {
+      if (
+        !stagnationReason &&
+        consecutiveIneffectiveEdits >= maxConsecutiveIneffectiveEdits
+      ) {
         stagnationReason = `Execution loop halted due to stagnation: ${consecutiveIneffectiveEdits} consecutive ineffective edit attempts failed to produce passing test results`;
       }
 
@@ -1548,7 +1707,7 @@ export class AgentStepController {
           return assembleResult(
             "CANCELLED",
             `Loop aborted by AbortSignal prior to stagnation verification: ${stagnationReason}`,
-            taskId
+            taskId,
           );
         }
 
@@ -1558,35 +1717,47 @@ export class AgentStepController {
           return assembleResult(
             "MAX_WALL_CLOCK",
             `Wall clock ceiling reached prior to stagnation verification (${stagnationElapsedMs}ms >= ${effectiveBudget.maxWallClockMs}ms)`,
-            taskId
+            taskId,
           );
         }
 
         // 3. Lease & fencing precedence
         const preStagnationRun = this.stateStore.getRun(runId);
         if (!preStagnationRun) {
-          return assembleResult("LEASE_LOST", `Run '${runId}' not found during stagnation check`, taskId);
+          return assembleResult(
+            "LEASE_LOST",
+            `Run '${runId}' not found during stagnation check`,
+            taskId,
+          );
         }
-        if (preStagnationRun.leaseId !== leaseId || preStagnationRun.currentWorkerId !== workerId) {
+        if (
+          preStagnationRun.leaseId !== leaseId ||
+          preStagnationRun.currentWorkerId !== workerId
+        ) {
           return assembleResult(
             "LEASE_LOST",
             `Worker lease ownership lost for run '${runId}' prior to stagnation verification (expected lease: '${preStagnationRun.leaseId}', held: '${leaseId}')`,
-            taskId
+            taskId,
           );
         }
-        if (preStagnationRun.leaseExpiresAt && this.clock.nowIso() >= preStagnationRun.leaseExpiresAt) {
+        if (
+          preStagnationRun.leaseExpiresAt &&
+          this.clock.nowIso() >= preStagnationRun.leaseExpiresAt
+        ) {
           return assembleResult(
             "LEASE_LOST",
             `Worker lease expired at '${preStagnationRun.leaseExpiresAt}' prior to stagnation verification`,
-            taskId
+            taskId,
           );
         }
-        const terminalStatuses: readonly string[] = ["COMPLETED", "FAILED", "TIMED_OUT", "CANCELLED"];
-        if (terminalStatuses.includes(preStagnationRun.status)) {
+        const preStagnationTerminalReason = terminalReasonForPersistedRunStatus(
+          preStagnationRun.status,
+        );
+        if (preStagnationTerminalReason !== null) {
           return assembleResult(
-            "COMPLETED",
+            preStagnationTerminalReason,
             `Run reached terminal status '${preStagnationRun.status}'`,
-            taskId
+            taskId,
           );
         }
 
@@ -1597,7 +1768,10 @@ export class AgentStepController {
           true;
 
         const checkContract = preStagnationRun.contractBinding
-          ? this.stateStore.getContract(preStagnationRun.contractBinding.contractId, preStagnationRun.contractBinding.version)
+          ? this.stateStore.getContract(
+              preStagnationRun.contractBinding.contractId,
+              preStagnationRun.contractBinding.version,
+            )
           : null;
 
         if (
@@ -1614,13 +1788,15 @@ export class AgentStepController {
         hasAttemptedStagnationVerification = true;
         const stepStartTime = this.clock.now().getTime();
         const stepTimestamp = this.clock.nowIso();
-        const stagnationSnapshot: ContextSnapshot = lastContextSnapshot ?? ContextEngine.build({
-          runId,
-          taskId,
-          candidates: [],
-          budget: params.contextBudget,
-          createdAt: stepTimestamp,
-        });
+        const stagnationSnapshot: ContextSnapshot =
+          lastContextSnapshot ??
+          ContextEngine.build({
+            runId,
+            taskId,
+            candidates: [],
+            budget: params.contextBudget,
+            createdAt: stepTimestamp,
+          });
 
         const stageResult = await this.executeGovernedVerificationStage({
           runId,
@@ -1641,15 +1817,19 @@ export class AgentStepController {
           stepTimestamp,
           contextSnapshot: stagnationSnapshot,
           transcript,
-          assembleResult: (reason, message) => assembleResult(reason, message, taskId),
+          assembleResult: (reason, message) =>
+            assembleResult(reason, message, taskId),
         });
 
         agentActionCount = stageResult.updatedAgentActionCount;
         verificationActionCount = stageResult.updatedVerificationActionCount;
-        if (!stageResult.terminalResult && stageResult.lastVerificationActionId) {
+        if (
+          !stageResult.terminalResult &&
+          stageResult.lastVerificationActionId
+        ) {
           persistLoopCheckpoint(
             stageResult.lastVerificationActionId,
-            stageResult.lastVerificationAttemptNumber ?? null
+            stageResult.lastVerificationAttemptNumber ?? null,
           );
         }
         consecutiveFailures = stageResult.updatedConsecutiveFailures;
@@ -1668,13 +1848,14 @@ export class AgentStepController {
         const verificationEvaluation = this.evaluateCompletionVerification(
           runId,
           checkContract,
-          completionContext
+          completionContext,
         );
         if (verificationEvaluation.leaseLost) {
           return assembleResult(
             "LEASE_LOST",
-            verificationEvaluation.failureReason ?? `Lease lost during completion verification`,
-            taskId
+            verificationEvaluation.failureReason ??
+              `Lease lost during completion verification`,
+            taskId,
           );
         }
 
@@ -1691,52 +1872,60 @@ export class AgentStepController {
               proposalValid: false,
               durationMs: this.clock.now().getTime() - stepStartTime,
               timestamp: stepTimestamp,
-            })
+            }),
           );
 
           return assembleResult(
             "COMPLETED",
             "Agent work completed via stagnation verification against valid workspace state",
-            taskId
+            taskId,
           );
         }
 
         // If verification fails after stagnation, retain the original stagnation failure classification
-        return assembleResult(
-          "STAGNATION",
-          stagnationReason,
-          taskId
-        );
+        return assembleResult("STAGNATION", stagnationReason, taskId);
       }
 
       // 8. Verify Authoritative Run & Lease Ownership
       const currentRun = this.stateStore.getRun(runId);
       if (!currentRun) {
-        return assembleResult("LEASE_LOST", `Run '${runId}' not found during loop step`, taskId);
+        return assembleResult(
+          "LEASE_LOST",
+          `Run '${runId}' not found during loop step`,
+          taskId,
+        );
       }
 
-      if (currentRun.leaseId !== leaseId || currentRun.currentWorkerId !== workerId) {
+      if (
+        currentRun.leaseId !== leaseId ||
+        currentRun.currentWorkerId !== workerId
+      ) {
         return assembleResult(
           "LEASE_LOST",
           `Worker lease ownership lost for run '${runId}' (expected lease: '${currentRun.leaseId}', held: '${leaseId}')`,
-          taskId
+          taskId,
         );
       }
 
-      if (currentRun.leaseExpiresAt && this.clock.nowIso() >= currentRun.leaseExpiresAt) {
+      if (
+        currentRun.leaseExpiresAt &&
+        this.clock.nowIso() >= currentRun.leaseExpiresAt
+      ) {
         return assembleResult(
           "LEASE_LOST",
           `Worker lease expired at '${currentRun.leaseExpiresAt}'`,
-          taskId
+          taskId,
         );
       }
 
-      const terminalStatuses: readonly string[] = ["COMPLETED", "FAILED", "TIMED_OUT", "CANCELLED"];
-      if (terminalStatuses.includes(currentRun.status)) {
+      const currentTerminalReason = terminalReasonForPersistedRunStatus(
+        currentRun.status,
+      );
+      if (currentTerminalReason !== null) {
         return assembleResult(
-          "COMPLETED",
+          currentTerminalReason,
           `Run reached terminal status '${currentRun.status}'`,
-          taskId
+          taskId,
         );
       }
 
@@ -1745,7 +1934,7 @@ export class AgentStepController {
         return assembleResult(
           "CYCLE_DETECTED",
           `Execution loop halted due to cycle stagnation: ${pendingCycleStop.reason}`,
-          taskId
+          taskId,
         );
       }
 
@@ -1754,19 +1943,19 @@ export class AgentStepController {
         return assembleResult(
           "CONTRACT_REVOKED",
           `Run '${runId}' has no bound Mission Contract`,
-          taskId
+          taskId,
         );
       }
 
       const contract = this.stateStore.getContract(
         currentRun.contractBinding.contractId,
-        currentRun.contractBinding.version
+        currentRun.contractBinding.version,
       );
       if (!contract || contract.lifecycle.status !== "ACTIVE") {
         return assembleResult(
           "CONTRACT_REVOKED",
           `Bound Mission Contract '${currentRun.contractBinding.contractId}' is not ACTIVE`,
-          taskId
+          taskId,
         );
       }
 
@@ -1776,7 +1965,8 @@ export class AgentStepController {
       stepCount++;
       const stepStartTime = this.clock.now().getTime();
       const stepTimestamp = this.clock.nowIso();
-      let availableTools: readonly ToolDefinition[] = this.toolRegistry.listTools();
+      let availableTools: readonly ToolDefinition[] =
+        this.toolRegistry.listTools();
       let filteredToolNames: readonly string[] = [];
       const activeTenantId = contract.spec.policy.tenantId ?? "tenant-default";
 
@@ -1792,7 +1982,7 @@ export class AgentStepController {
                 runId,
                 title: taskRecord.title,
                 description: taskRecord.description,
-              })
+              }),
             );
             this.scopedMemory.recordEntry(
               activeTenantId,
@@ -1807,7 +1997,7 @@ export class AgentStepController {
                 isIndependentlyVerified: false,
                 idempotencyKey: `m42:task_init:${runId}`,
                 nowIso: stepTimestamp,
-              }
+              },
             );
           }
         } catch {
@@ -1818,23 +2008,39 @@ export class AgentStepController {
       // Step A: Build Authoritative ContextSnapshot
       let contextSnapshot: ContextSnapshot;
       try {
-        const candidates = await this.contextSource.gatherCandidateObservations(runId);
+        const candidates =
+          await this.contextSource.gatherCandidateObservations(runId);
         let memoryObs: Observation | null = null;
         if (this.scopedMemory) {
           try {
-            const rawRole = (this.stateStore.getTask(taskId)?.inputPayload as { role?: unknown } | null | undefined)?.role;
+            const rawRole = (
+              this.stateStore.getTask(taskId)?.inputPayload as
+                | { role?: unknown }
+                | null
+                | undefined
+            )?.role;
             const role: "RESEARCHER" | "CODER" | "TESTER" | "REVIEWER" =
-              rawRole === "RESEARCHER" || rawRole === "CODER" || rawRole === "TESTER" || rawRole === "REVIEWER"
+              rawRole === "RESEARCHER" ||
+              rawRole === "CODER" ||
+              rawRole === "TESTER" ||
+              rawRole === "REVIEWER"
                 ? rawRole
                 : "CODER";
-            const compiled = this.scopedMemory.compileContextForPrompt(activeTenantId, taskId, {
-              maxTokens: Math.min(2048, params.contextBudget?.maxEstimatedTokens ?? 2048),
-              role,
-              runId,
-              includeProjectKnowledge: true,
-              includeAgentWorkingContext: true,
-              nowIso: stepTimestamp,
-            });
+            const compiled = this.scopedMemory.compileContextForPrompt(
+              activeTenantId,
+              taskId,
+              {
+                maxTokens: Math.min(
+                  2048,
+                  params.contextBudget?.maxEstimatedTokens ?? 2048,
+                ),
+                role,
+                runId,
+                includeProjectKnowledge: true,
+                includeAgentWorkingContext: true,
+                nowIso: stepTimestamp,
+              },
+            );
             if (compiled.compiledPrompt.trim().length > 0) {
               const memContent = redactSensitiveData({
                 memorySummary: compiled.compiledPrompt.slice(0, 4096),
@@ -1873,10 +2079,18 @@ export class AgentStepController {
         const effectiveCandidates = [
           ...candidates,
           ...(memoryObs ? [memoryObs] : []),
-          ...(pendingProposalRejectionObservation ? [pendingProposalRejectionObservation] : []),
-          ...(pendingProgressAdvisoryObservation ? [pendingProgressAdvisoryObservation] : []),
-          ...(pendingTestFeedbackObservation ? [pendingTestFeedbackObservation] : []),
-          ...(pendingActionRecoveryObservation ? [pendingActionRecoveryObservation] : []),
+          ...(pendingProposalRejectionObservation
+            ? [pendingProposalRejectionObservation]
+            : []),
+          ...(pendingProgressAdvisoryObservation
+            ? [pendingProgressAdvisoryObservation]
+            : []),
+          ...(pendingTestFeedbackObservation
+            ? [pendingTestFeedbackObservation]
+            : []),
+          ...(pendingActionRecoveryObservation
+            ? [pendingActionRecoveryObservation]
+            : []),
         ];
         pendingProposalRejectionObservation = null;
         pendingProgressAdvisoryObservation = null;
@@ -1900,6 +2114,7 @@ export class AgentStepController {
 
       // Step B: Query Agent Brain (Untrusted Model Output)
       let brainResult: AgentBrainResult;
+      let postBrainLeaseError: string | null = null;
       const inferenceStartedAt = this.clock.nowIso();
       const inferenceStartMs = this.clock.now().getTime();
       try {
@@ -1909,7 +2124,7 @@ export class AgentStepController {
             availableTools = this.contextResidencyTracker.filterEligibleTools(
               availableTools,
               targetPath,
-              contextSnapshot
+              contextSnapshot,
             );
             const eligibleSet = new Set(availableTools.map((t) => t.name));
             filteredToolNames = this.toolRegistry
@@ -1926,193 +2141,206 @@ export class AgentStepController {
           sequenceNumber: stepCount,
           abortSignal: params.abortSignal,
         };
-        const brainTimeoutMs = (this.agentBrain as unknown as { timeoutMs?: unknown })?.timeoutMs;
+        const brainTimeoutMs = (
+          this.agentBrain as unknown as { timeoutMs?: unknown }
+        )?.timeoutMs;
         brainResult = await dispatchWithRateLimitRetry(
           () => this.agentBrain.proposeAction(brainRequest),
           {
-            timeoutMs: typeof brainTimeoutMs === "number" ? brainTimeoutMs : undefined,
+            timeoutMs:
+              typeof brainTimeoutMs === "number" ? brainTimeoutMs : undefined,
             abortSignal: params.abortSignal,
-          }
+          },
         );
 
-        // Enforce active-lease fencing before committing telemetry, proposals, checkpoints, or completion
-        const postBrainLeaseError = hasActiveLeaseAuthority();
-        if (postBrainLeaseError !== null) {
-          return assembleResult("LEASE_LOST", postBrainLeaseError, taskId);
-        }
+        // Capture lease authority now. The fence is enforced after proposal validation so a
+        // rejected proposal still reaches its fenced rejection-boundary checkpoint write
+        // (2.16-D): the storage rejection, not the pre-validation probe, is the authority loss.
+        postBrainLeaseError = hasActiveLeaseAuthority();
 
-          // Persist successful/response inference telemetry event
-          const inferenceCompletedAt = this.clock.nowIso();
-          const inferenceWallClockMs = this.clock.now().getTime() - inferenceStartMs;
-          const meta = brainResult.modelMetadata;
-          const outcome: ModelInferenceOutcome =
+        // Persist successful/response inference telemetry event
+        const inferenceCompletedAt = this.clock.nowIso();
+        const inferenceWallClockMs =
+          this.clock.now().getTime() - inferenceStartMs;
+        const meta = brainResult.modelMetadata;
+        const outcome: ModelInferenceOutcome =
+          brainResult.finishReason === "ERROR"
+            ? brainResult.error?.toLowerCase().includes("json") ||
+              brainResult.error?.toLowerCase().includes("schema")
+              ? "INVALID_RESPONSE"
+              : "ERROR"
+            : "SUCCESS";
+
+        const telemetryCostUsd =
+          typeof meta?.costUsd === "number" &&
+          Number.isFinite(meta.costUsd) &&
+          meta.costUsd >= 0
+            ? meta.costUsd
+            : null;
+
+        const telemetryPayload: ModelInferenceTelemetryPayload = {
+          runId,
+          taskId,
+          stepNumber: stepCount,
+          workerId,
+          leaseId,
+          requestId: meta?.requestId ?? crypto.randomUUID(),
+          model:
+            meta?.modelName ?? (this.agentBrain as any)?.model ?? "unknown",
+          provider: meta?.providerName ?? "ollama",
+          outcome,
+          startedAt: inferenceStartedAt,
+          completedAt: inferenceCompletedAt,
+          wallClockDurationMs: inferenceWallClockMs,
+          costUsd: telemetryCostUsd,
+          totalDurationNs: meta?.totalDurationNs ?? null,
+          loadDurationNs: meta?.loadDurationNs ?? null,
+          promptEvalDurationNs: meta?.promptEvalDurationNs ?? null,
+          evalDurationNs: meta?.evalDurationNs ?? null,
+          promptEvalCount: meta?.promptEvalCount ?? null,
+          evalCount: meta?.evalCount ?? null,
+          doneReason: meta?.doneReason ?? null,
+          finishReason: meta?.finishReason ?? null,
+          modelParameters: meta?.modelParameters,
+          error:
             brainResult.finishReason === "ERROR"
-              ? (brainResult.error?.toLowerCase().includes("json") || brainResult.error?.toLowerCase().includes("schema")
-                  ? "INVALID_RESPONSE"
-                  : "ERROR")
-              : "SUCCESS";
+              ? {
+                  message: brainResult.error,
+                }
+              : null,
+        };
 
-          const telemetryCostUsd =
-            typeof meta?.costUsd === "number" &&
-            Number.isFinite(meta.costUsd) &&
-            meta.costUsd >= 0
-              ? meta.costUsd
-              : null;
+        const telemetryEvent: ModelInferenceTelemetryEvent = {
+          eventId: crypto.randomUUID(),
+          runId,
+          timestamp: inferenceCompletedAt,
+          eventType: "model.inference.telemetry",
+          schemaVersion: 1,
+          producer: "application.agent_step_controller",
+          payload: telemetryPayload,
+        };
 
-          const telemetryPayload: ModelInferenceTelemetryPayload = {
-            runId,
-            taskId,
-            stepNumber: stepCount,
-            workerId,
-            leaseId,
-            requestId: meta?.requestId ?? crypto.randomUUID(),
-            model: meta?.modelName ?? (this.agentBrain as any)?.model ?? "unknown",
-            provider: meta?.providerName ?? "ollama",
-            outcome,
-            startedAt: inferenceStartedAt,
-            completedAt: inferenceCompletedAt,
-            wallClockDurationMs: inferenceWallClockMs,
-            costUsd: telemetryCostUsd,
-            totalDurationNs: meta?.totalDurationNs ?? null,
-            loadDurationNs: meta?.loadDurationNs ?? null,
-            promptEvalDurationNs: meta?.promptEvalDurationNs ?? null,
-            evalDurationNs: meta?.evalDurationNs ?? null,
-            promptEvalCount: meta?.promptEvalCount ?? null,
-            evalCount: meta?.evalCount ?? null,
-            doneReason: meta?.doneReason ?? null,
-            finishReason: meta?.finishReason ?? null,
-            modelParameters: meta?.modelParameters,
-            error: brainResult.finishReason === "ERROR" ? {
-              message: brainResult.error,
-            } : null,
-          };
-
-          const telemetryEvent: ModelInferenceTelemetryEvent = {
-            eventId: crypto.randomUUID(),
-            runId,
-            timestamp: inferenceCompletedAt,
-            eventType: "model.inference.telemetry",
-            schemaVersion: 1,
-            producer: "application.agent_step_controller",
-            payload: telemetryPayload,
-          };
-
-          if (hasActiveLeaseAuthority() === null) {
-            try {
-              this.stateStore.transaction((tx) => {
-                tx.appendEvent(telemetryEvent, `inference-telemetry:${telemetryPayload.requestId}`);
-              });
-            } catch {
-              // Failure isolation: telemetry failure must not disrupt step execution
-            }
-          }
-        } catch (err: unknown) {
-          // Persist failure inference telemetry event
-          const inferenceCompletedAt = this.clock.nowIso();
-          const inferenceWallClockMs = this.clock.now().getTime() - inferenceStartMs;
-          let outcome: ModelInferenceOutcome = "ERROR";
-          let errorCode = "UNKNOWN_ERROR";
-          let reqId: string = crypto.randomUUID();
-
-          if (err instanceof ModelRequestTimeoutError) {
-            outcome = "TIMEOUT";
-            errorCode = "MODEL_REQUEST_TIMEOUT";
-            if (err.requestId) reqId = err.requestId;
-          } else if (err instanceof ModelRequestCancelledError) {
-            outcome = "CANCELLED";
-            errorCode = "MODEL_REQUEST_CANCELLED";
-            if (err.requestId) reqId = err.requestId;
-          } else if (err instanceof ModelProviderUnavailableError) {
-            outcome = "PROVIDER_UNAVAILABLE";
-            errorCode = "MODEL_PROVIDER_UNAVAILABLE";
-            if (err.requestId) reqId = err.requestId;
-          } else if (err instanceof ModelResponseInvalidError) {
-            outcome = "INVALID_RESPONSE";
-            errorCode = "MODEL_RESPONSE_INVALID";
-            if (err.requestId) reqId = err.requestId;
-          } else if (err instanceof ModelProviderError) {
-            errorCode = err.code;
-            if (err.requestId) reqId = err.requestId;
-          }
-
-          const failureCostUsd =
-            err instanceof ModelProviderError &&
-            typeof err.costUsd === "number" &&
-            Number.isFinite(err.costUsd) &&
-            err.costUsd >= 0
-              ? err.costUsd
-              : null;
-
-          const failurePayload: ModelInferenceTelemetryPayload = {
-            runId,
-            taskId,
-            stepNumber: stepCount,
-            workerId,
-            leaseId,
-            requestId: reqId,
-            model: (this.agentBrain as any)?.model ?? "unknown",
-            provider: (this.agentBrain as any)?.modelProvider?.providerName ?? "ollama",
-            outcome,
-            startedAt: inferenceStartedAt,
-            completedAt: inferenceCompletedAt,
-            wallClockDurationMs: inferenceWallClockMs,
-            costUsd: failureCostUsd,
-            totalDurationNs: null,
-            loadDurationNs: null,
-            promptEvalDurationNs: null,
-            evalDurationNs: null,
-            promptEvalCount: null,
-            evalCount: null,
-            doneReason: null,
-            finishReason: null,
-            error: {
-              code: errorCode,
-              message: err instanceof Error ? err.message : String(err),
-            },
-          };
-
-          const failureEvent: ModelInferenceTelemetryEvent = {
-            eventId: crypto.randomUUID(),
-            runId,
-            timestamp: inferenceCompletedAt,
-            eventType: "model.inference.telemetry",
-            schemaVersion: 1,
-            producer: "application.agent_step_controller",
-            payload: failurePayload,
-          };
-
-          const catchLeaseError = hasActiveLeaseAuthority();
-          if (catchLeaseError !== null) {
-            return assembleResult("LEASE_LOST", catchLeaseError, taskId);
-          }
-
+        if (hasActiveLeaseAuthority() === null) {
           try {
             this.stateStore.transaction((tx) => {
-              tx.appendEvent(failureEvent, `inference-telemetry:${reqId}`);
+              tx.appendEvent(
+                telemetryEvent,
+                `inference-telemetry:${telemetryPayload.requestId}`,
+              );
             });
           } catch {
-            // Failure isolation
+            // Failure isolation: telemetry failure must not disrupt step execution
           }
-
-          transcript.push(
-            Object.freeze({
-              stepNumber: stepCount,
-              contextSnapshotId: contextSnapshot.snapshotId,
-              contextHash: contextSnapshot.contextHash,
-              contextEstimatedTokens: contextSnapshot.totalEstimatedTokens,
-              contextBytes: contextSnapshot.totalBytes,
-              contextObservationsCount: contextSnapshot.observations.length,
-              proposalValid: false,
-              durationMs: this.clock.now().getTime() - stepStartTime,
-              timestamp: stepTimestamp,
-            })
-          );
-          return assembleResult(
-            "BRAIN_FAILURE",
-            `Agent Brain invocation failed: ${err instanceof Error ? err.message : String(err)}`,
-            taskId
-          );
         }
+      } catch (err: unknown) {
+        // Persist failure inference telemetry event
+        const inferenceCompletedAt = this.clock.nowIso();
+        const inferenceWallClockMs =
+          this.clock.now().getTime() - inferenceStartMs;
+        let outcome: ModelInferenceOutcome = "ERROR";
+        let errorCode = "UNKNOWN_ERROR";
+        let reqId: string = crypto.randomUUID();
+
+        if (err instanceof ModelRequestTimeoutError) {
+          outcome = "TIMEOUT";
+          errorCode = "MODEL_REQUEST_TIMEOUT";
+          if (err.requestId) reqId = err.requestId;
+        } else if (err instanceof ModelRequestCancelledError) {
+          outcome = "CANCELLED";
+          errorCode = "MODEL_REQUEST_CANCELLED";
+          if (err.requestId) reqId = err.requestId;
+        } else if (err instanceof ModelProviderUnavailableError) {
+          outcome = "PROVIDER_UNAVAILABLE";
+          errorCode = "MODEL_PROVIDER_UNAVAILABLE";
+          if (err.requestId) reqId = err.requestId;
+        } else if (err instanceof ModelResponseInvalidError) {
+          outcome = "INVALID_RESPONSE";
+          errorCode = "MODEL_RESPONSE_INVALID";
+          if (err.requestId) reqId = err.requestId;
+        } else if (err instanceof ModelProviderError) {
+          errorCode = err.code;
+          if (err.requestId) reqId = err.requestId;
+        }
+
+        const failureCostUsd =
+          err instanceof ModelProviderError &&
+          typeof err.costUsd === "number" &&
+          Number.isFinite(err.costUsd) &&
+          err.costUsd >= 0
+            ? err.costUsd
+            : null;
+
+        const failurePayload: ModelInferenceTelemetryPayload = {
+          runId,
+          taskId,
+          stepNumber: stepCount,
+          workerId,
+          leaseId,
+          requestId: reqId,
+          model: (this.agentBrain as any)?.model ?? "unknown",
+          provider:
+            (this.agentBrain as any)?.modelProvider?.providerName ?? "ollama",
+          outcome,
+          startedAt: inferenceStartedAt,
+          completedAt: inferenceCompletedAt,
+          wallClockDurationMs: inferenceWallClockMs,
+          costUsd: failureCostUsd,
+          totalDurationNs: null,
+          loadDurationNs: null,
+          promptEvalDurationNs: null,
+          evalDurationNs: null,
+          promptEvalCount: null,
+          evalCount: null,
+          doneReason: null,
+          finishReason: null,
+          error: {
+            code: errorCode,
+            message: err instanceof Error ? err.message : String(err),
+          },
+        };
+
+        const failureEvent: ModelInferenceTelemetryEvent = {
+          eventId: crypto.randomUUID(),
+          runId,
+          timestamp: inferenceCompletedAt,
+          eventType: "model.inference.telemetry",
+          schemaVersion: 1,
+          producer: "application.agent_step_controller",
+          payload: failurePayload,
+        };
+
+        const catchLeaseError = hasActiveLeaseAuthority();
+        if (catchLeaseError !== null) {
+          return assembleResult("LEASE_LOST", catchLeaseError, taskId);
+        }
+
+        try {
+          this.stateStore.transaction((tx) => {
+            tx.appendEvent(failureEvent, `inference-telemetry:${reqId}`);
+          });
+        } catch {
+          // Failure isolation
+        }
+
+        transcript.push(
+          Object.freeze({
+            stepNumber: stepCount,
+            contextSnapshotId: contextSnapshot.snapshotId,
+            contextHash: contextSnapshot.contextHash,
+            contextEstimatedTokens: contextSnapshot.totalEstimatedTokens,
+            contextBytes: contextSnapshot.totalBytes,
+            contextObservationsCount: contextSnapshot.observations.length,
+            proposalValid: false,
+            durationMs: this.clock.now().getTime() - stepStartTime,
+            timestamp: stepTimestamp,
+          }),
+        );
+        return assembleResult(
+          "BRAIN_FAILURE",
+          `Agent Brain invocation failed: ${err instanceof Error ? err.message : String(err)}`,
+          taskId,
+        );
+      }
 
       // Step C: Inspect Brain Termination Signals
       if (brainResult.finishReason === "ERROR") {
@@ -2128,12 +2356,12 @@ export class AgentStepController {
             proposalValid: false,
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
         return assembleResult(
           "BRAIN_FAILURE",
           `Agent Brain reported error: ${brainResult.error ?? "unknown error"}`,
-          taskId
+          taskId,
         );
       }
 
@@ -2150,12 +2378,12 @@ export class AgentStepController {
             proposalValid: false,
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
         return assembleResult(
           "CONTEXT_BUDGET_EXCEEDED",
           "Agent Brain reached context limit ceiling",
-          taskId
+          taskId,
         );
       }
 
@@ -2196,15 +2424,19 @@ export class AgentStepController {
             stepTimestamp,
             contextSnapshot,
             transcript,
-            assembleResult: (reason, message) => assembleResult(reason, message, taskId),
+            assembleResult: (reason, message) =>
+              assembleResult(reason, message, taskId),
           });
 
           agentActionCount = stageResult.updatedAgentActionCount;
           verificationActionCount = stageResult.updatedVerificationActionCount;
-          if (!stageResult.terminalResult && stageResult.lastVerificationActionId) {
+          if (
+            !stageResult.terminalResult &&
+            stageResult.lastVerificationActionId
+          ) {
             persistLoopCheckpoint(
               stageResult.lastVerificationActionId,
-              stageResult.lastVerificationAttemptNumber ?? null
+              stageResult.lastVerificationAttemptNumber ?? null,
             );
           }
           consecutiveFailures = stageResult.updatedConsecutiveFailures;
@@ -2216,25 +2448,56 @@ export class AgentStepController {
           if (stageResult.terminalResult) {
             return stageResult.terminalResult;
           }
+
+          // Backstop: if the stage did not execute a contract-declared EXIT_CODE_ZERO check
+          // (e.g. it skipped an unrelated prerequisite), execute it system-owned here so the
+          // gate below judges executed evidence instead of an unrun check. Fails closed when
+          // execution is unavailable; the evaluator then reports the missing evidence.
+          const systemVerification = await this.ensureSystemVerificationActions({
+            runId,
+            contract,
+            workerId,
+            leaseId,
+            workspace: params.workspace,
+            abortSignal: params.abortSignal,
+            effectiveBudget,
+            startTime,
+            stepStartTime,
+            stepCount,
+            stepTimestamp,
+            contextSnapshot,
+            transcript,
+            currentVerificationActionCount: verificationActionCount,
+            consecutiveFailures,
+          });
+          verificationActionCount = systemVerification.updatedVerificationActionCount;
+          consecutiveFailures = systemVerification.updatedConsecutiveFailures;
+          if (systemVerification.lastVerificationActionId) {
+            persistLoopCheckpoint(
+              systemVerification.lastVerificationActionId,
+              systemVerification.lastVerificationAttemptNumber ?? null,
+            );
+          }
         }
 
         let verificationEvaluation = this.evaluateCompletionVerification(
           runId,
           contract,
-          completionContext
+          completionContext,
         );
         if (verificationEvaluation.leaseLost) {
           return assembleResult(
             "LEASE_LOST",
-            verificationEvaluation.failureReason ?? `Lease lost during completion verification`,
-            taskId
+            verificationEvaluation.failureReason ??
+              `Lease lost during completion verification`,
+            taskId,
           );
         }
 
         // Phase 14: Independent Clean-Room Verification (fail closed: a missing verifier/workspace is
         // reported by the evaluator as unverifiable; a verifier that cannot run never authorizes completion)
         const cleanRoomSpecObj = (contract.spec.verificationSpecs ?? []).find(
-          (s) => s.ruleKind === "CLEAN_ROOM_DUAL_GATE"
+          (s) => s.ruleKind === "CLEAN_ROOM_DUAL_GATE",
         );
         if (
           verificationEvaluation.cleanRoomPending &&
@@ -2242,20 +2505,22 @@ export class AgentStepController {
           this.cleanRoomVerifier &&
           params.workspace
         ) {
-          const cleanSpec = cleanRoomSpecObj.expectedValue as CleanRoomVerificationSpec;
+          const cleanSpec =
+            cleanRoomSpecObj.expectedValue as CleanRoomVerificationSpec;
           let cleanRoomOutcome: CleanRoomVerificationOutcome | undefined;
           let cleanRoomError: string | undefined;
           try {
-            cleanRoomOutcome = await this.cleanRoomVerifier.verifyCandidatePatch({
-              runId,
-              taskId,
-              workerId,
-              leaseId,
-              contract,
-              spec: cleanSpec,
-              agentWorkspace: params.workspace,
-              abortSignal: params.abortSignal,
-            });
+            cleanRoomOutcome =
+              await this.cleanRoomVerifier.verifyCandidatePatch({
+                runId,
+                taskId,
+                workerId,
+                leaseId,
+                contract,
+                spec: cleanSpec,
+                agentWorkspace: params.workspace,
+                abortSignal: params.abortSignal,
+              });
           } catch (err: unknown) {
             cleanRoomError = err instanceof Error ? err.name : "UnknownError";
           }
@@ -2283,13 +2548,15 @@ export class AgentStepController {
                 return assembleResult(
                   "POLICY_DENIED",
                   `Repeated clean-room verification blocked by an uncertain prior execution (${replayBlockCount} replay blocks in this run)`,
-                  taskId
+                  taskId,
                 );
               }
               pendingActionRecoveryObservation = this.buildReplayBlockFeedback({
                 details: cleanRoomOutcome.replayBlock,
                 runId,
-                entityId: cleanRoomOutcome.replayBlock.priorActionId ?? `clean-room-step-${stepCount}`,
+                entityId:
+                  cleanRoomOutcome.replayBlock.priorActionId ??
+                  `clean-room-step-${stepCount}`,
                 stepCount,
                 source: "CLEAN_ROOM_VERIFICATION",
               });
@@ -2312,15 +2579,20 @@ export class AgentStepController {
               };
             } else {
               // Re-evaluate with the independent outcome so the clean-room requirement is satisfied by evidence.
-              verificationEvaluation = this.evaluateCompletionVerification(runId, contract, {
-                ...completionContext,
-                cleanRoomOutcome,
-              });
+              verificationEvaluation = this.evaluateCompletionVerification(
+                runId,
+                contract,
+                {
+                  ...completionContext,
+                  cleanRoomOutcome,
+                },
+              );
               if (verificationEvaluation.leaseLost) {
                 return assembleResult(
                   "LEASE_LOST",
-                  verificationEvaluation.failureReason ?? `Lease lost during clean-room completion verification`,
-                  taskId
+                  verificationEvaluation.failureReason ??
+                    `Lease lost during clean-room completion verification`,
+                  taskId,
                 );
               }
             }
@@ -2329,13 +2601,17 @@ export class AgentStepController {
 
         // Terminal: no model action can satisfy this contract (no specs, unsupported rule, missing verifier or
         // workspace). Do not keep asking the model to solve a requirement it cannot meet.
-        if (!verificationEvaluation.verified && verificationEvaluation.unverifiable) {
+        if (
+          !verificationEvaluation.verified &&
+          verificationEvaluation.unverifiable
+        ) {
           const unvLeaseError = hasActiveLeaseAuthority();
           if (unvLeaseError !== null) {
             return assembleResult("LEASE_LOST", unvLeaseError, taskId);
           }
           const rejectionTimestamp = this.clock.nowIso();
-          const rejectionCode = verificationEvaluation.rejectionCode ?? "NO_VERIFICATION_SPECS";
+          const rejectionCode =
+            verificationEvaluation.rejectionCode ?? "NO_VERIFICATION_SPECS";
           this.stateStore.transaction((tx) => {
             tx.appendEvent({
               eventId: crypto.randomUUID(),
@@ -2347,9 +2623,11 @@ export class AgentStepController {
               payload: {
                 status: "COMPLETION_UNVERIFIABLE",
                 reason: rejectionCode,
-                message: "Completion cannot be authorized: the runtime has no way to verify this Mission Contract.",
+                message:
+                  "Completion cannot be authorized: the runtime has no way to verify this Mission Contract.",
                 requirements: verificationEvaluation.requirementsSummary ?? {},
-                outstandingRequirements: verificationEvaluation.outstandingRequirements ?? [],
+                outstandingRequirements:
+                  verificationEvaluation.outstandingRequirements ?? [],
                 rejectedAt: rejectionTimestamp,
               },
             });
@@ -2368,12 +2646,12 @@ export class AgentStepController {
               proposalRejectionMessage: `Goal reached claim cannot be verified: ${rejectionCode}`,
               durationMs: this.clock.now().getTime() - stepStartTime,
               timestamp: stepTimestamp,
-            })
+            }),
           );
           return assembleResult(
             "COMPLETION_UNVERIFIABLE",
             `Completion cannot be authorized (${rejectionCode}): ${verificationEvaluation.failureReason ?? "no verifiable requirement"}`,
-            taskId
+            taskId,
           );
         }
 
@@ -2397,7 +2675,9 @@ export class AgentStepController {
               payload: {
                 status: "COMPLETION_REJECTED",
                 reason: "UNVERIFIED_COMPLETION_CLAIM",
-                rejectionCode: this.classifyCompletionRejection(verificationEvaluation),
+                rejectionCode: this.classifyCompletionRejection(
+                  verificationEvaluation,
+                ),
                 message:
                   "Required verification evidence is missing. The task is not complete. Continue using the available governed tools.",
                 requirements: verificationEvaluation.requirementsSummary ?? {},
@@ -2422,7 +2702,7 @@ export class AgentStepController {
               proposalRejectionMessage: `Goal reached claim rejected: ${verificationEvaluation.failureReason}`,
               durationMs: this.clock.now().getTime() - stepStartTime,
               timestamp: stepTimestamp,
-            })
+            }),
           );
 
           // Goal claim rejected: bounded next model step if budget permits
@@ -2437,7 +2717,8 @@ export class AgentStepController {
         // Explicit operator opt-in only: record that completion was authorized WITHOUT verification specs.
         if (
           this.allowUnverifiedCompletion &&
-          (!contract.spec.verificationSpecs || contract.spec.verificationSpecs.length === 0)
+          (!contract.spec.verificationSpecs ||
+            contract.spec.verificationSpecs.length === 0)
         ) {
           const authorizedAt = this.clock.nowIso();
           this.stateStore.transaction((tx) => {
@@ -2459,16 +2740,36 @@ export class AgentStepController {
 
         // Verified goal reached: physical verification invariant satisfied
         const taskForVerify = this.stateStore.getTask(taskId);
-        const taskInputForVerify = (taskForVerify?.inputPayload as Record<string, unknown> | null | undefined) ?? undefined;
+        const taskInputForVerify =
+          (taskForVerify?.inputPayload as
+            | Record<string, unknown>
+            | null
+            | undefined) ?? undefined;
         let productionProofHash: string | undefined;
-        if (this.productionVerifier && params.workspace && taskInputForVerify?.productionVerify === true) {
+        if (
+          this.productionVerifier &&
+          params.workspace &&
+          taskInputForVerify?.productionVerify === true
+        ) {
           const pv = await this.productionVerifier.verify({
             workspacePath: params.workspace.hostPath,
-            ...(taskInputForVerify.buildCommand && typeof taskInputForVerify.buildCommand === "object"
-              ? { buildCommand: taskInputForVerify.buildCommand as { cmd: string; args: string[] } }
+            ...(taskInputForVerify.buildCommand &&
+            typeof taskInputForVerify.buildCommand === "object"
+              ? {
+                  buildCommand: taskInputForVerify.buildCommand as {
+                    cmd: string;
+                    args: string[];
+                  },
+                }
               : {}),
-            ...(taskInputForVerify.testCommand && typeof taskInputForVerify.testCommand === "object"
-              ? { testCommand: taskInputForVerify.testCommand as { cmd: string; args: string[] } }
+            ...(taskInputForVerify.testCommand &&
+            typeof taskInputForVerify.testCommand === "object"
+              ? {
+                  testCommand: taskInputForVerify.testCommand as {
+                    cmd: string;
+                    args: string[];
+                  },
+                }
               : {}),
           });
           const postPvLeaseError = hasActiveLeaseAuthority();
@@ -2481,7 +2782,9 @@ export class AgentStepController {
               eventId: crypto.randomUUID(),
               runId,
               timestamp: this.clock.nowIso(),
-              eventType: pv.verified ? "verification.completed" : "verification.rejected",
+              eventType: pv.verified
+                ? "verification.completed"
+                : "verification.rejected",
               schemaVersion: 1,
               producer: "verification.production_verifier",
               payload: {
@@ -2501,15 +2804,29 @@ export class AgentStepController {
                   taskId,
                   "DURABLE_TASK_HISTORY",
                   "verification.production_verifier",
-                  JSON.stringify(redactSensitiveData({ verified: false, proofHash: pv.proofHash, failureReason: pv.failureReason })),
-                  { runId, isModelGenerated: false, isIndependentlyVerified: false, nowIso: this.clock.nowIso() }
+                  JSON.stringify(
+                    redactSensitiveData({
+                      verified: false,
+                      proofHash: pv.proofHash,
+                      failureReason: pv.failureReason,
+                    }),
+                  ),
+                  {
+                    runId,
+                    isModelGenerated: false,
+                    isIndependentlyVerified: false,
+                    nowIso: this.clock.nowIso(),
+                  },
                 );
-              } catch { /* non-fatal */ }
+              } catch {
+                /* non-fatal */
+              }
             }
             return assembleResult(
               "REPAIR_EXHAUSTED",
-              pv.failureReason ?? "Independent ProductionVerifier failed verification stages",
-              taskId
+              pv.failureReason ??
+                "Independent ProductionVerifier failed verification stages",
+              taskId,
             );
           }
         }
@@ -2526,9 +2843,11 @@ export class AgentStepController {
                 runId,
                 taskId,
                 verifiedAt: stepTimestamp,
-                specIds: verificationEvaluation.specResults.map((s) => s.specId),
+                specIds: verificationEvaluation.specResults.map(
+                  (s) => s.specId,
+                ),
                 ...(productionProofHash ? { productionProofHash } : {}),
-              })
+              }),
             );
             this.scopedMemory.recordEntry(
               activeTenantId,
@@ -2543,7 +2862,7 @@ export class AgentStepController {
                 isIndependentlyVerified: true,
                 idempotencyKey: `m42:verified:${runId}`,
                 nowIso: stepTimestamp,
-              }
+              },
             );
           } catch {
             // Best-effort durable verification summary
@@ -2562,13 +2881,13 @@ export class AgentStepController {
             proposalValid: false,
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
 
         return assembleResult(
           "COMPLETED",
           "Agent Brain concluded step loop with verified completion (GOAL_REACHED)",
-          taskId
+          taskId,
         );
       }
 
@@ -2585,117 +2904,144 @@ export class AgentStepController {
             proposalValid: false,
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
 
         return assembleResult(
           "NO_ACTION",
           `Agent Brain produced no action proposal (${brainResult.finishReason})`,
-          taskId
+          taskId,
         );
       }
 
       // Re-verify contract active status before proposal validation
       const activeContract = this.stateStore.getContract(
         currentRun.contractBinding.contractId,
-        currentRun.contractBinding.version
+        currentRun.contractBinding.version,
       );
       if (!activeContract || activeContract.lifecycle.status !== "ACTIVE") {
         return assembleResult(
           "CONTRACT_REVOKED",
           `Bound Mission Contract '${currentRun.contractBinding.contractId}' is not ACTIVE`,
-          taskId
+          taskId,
         );
       }
 
       // Step D: Validate ActionProposal (Pipeline)
-      const validationResult = this.proposalValidator.validate(brainResult.proposal, {
-        runId,
-        contextSnapshot,
-        workerId,
-        leaseId,
-        run: currentRun,
-        contract: activeContract,
-        workspaceHostPath: params.workspace?.hostPath,
-        fileContentReader: (relPath: string) => {
-          if (!params.workspace?.hostPath) return null;
-          try {
-            const editor = new LineAnchoredEditor();
-            const safePath = editor.resolveSafePath(relPath, params.workspace.hostPath);
-            if (fsSync.existsSync(safePath) && !fsSync.lstatSync(safePath).isDirectory()) {
-              return fsSync.readFileSync(safePath, "utf8");
+      const validationResult = this.proposalValidator.validate(
+        brainResult.proposal,
+        {
+          runId,
+          contextSnapshot,
+          workerId,
+          leaseId,
+          run: currentRun,
+          contract: activeContract,
+          workspaceHostPath: params.workspace?.hostPath,
+          fileContentReader: (relPath: string) => {
+            if (!params.workspace?.hostPath) return null;
+            try {
+              const editor = new LineAnchoredEditor();
+              const safePath = editor.resolveSafePath(
+                relPath,
+                params.workspace.hostPath,
+              );
+              if (
+                fsSync.existsSync(safePath) &&
+                !fsSync.lstatSync(safePath).isDirectory()
+              ) {
+                return fsSync.readFileSync(safePath, "utf8");
+              }
+            } catch {
+              return null;
             }
-          } catch {
             return null;
-          }
-          return null;
-        },
-        failedAnchorChecker: (relPath: string, searchAnchor: string) =>
-          this.failedAnchorTracker.isFailedAnchor(relPath, searchAnchor),
-        duplicateProposalChecker: (toolName: string, inputPayload: unknown) => {
-          const record = this.duplicateProposalDetector.getDuplicateRecord(toolName, inputPayload);
-          if (record) {
-            return {
-              isDuplicate: true,
-              priorStep: record.stepNumber,
-              priorReason: record.rejectionReason,
-            };
-          }
-          return false;
-        },
-        ineffectiveMutationChecker: (toolName: string, inputPayload: unknown, targetPath?: string) => {
-          if (toolName !== "edit_file" && toolName !== "write_file") {
-            return false;
-          }
-          if (!targetPath || !params.workspace?.hostPath) {
-            return false;
-          }
-          let currentSourceHash: string | undefined;
-          try {
-            const editor = new LineAnchoredEditor();
-            const safePath = editor.resolveSafePath(targetPath, params.workspace.hostPath);
-            if (fsSync.existsSync(safePath)) {
-              const raw = fsSync.readFileSync(safePath, "utf-8");
-              currentSourceHash = crypto.createHash("sha256").update(raw, "utf-8").digest("hex");
+          },
+          failedAnchorChecker: (relPath: string, searchAnchor: string) =>
+            this.failedAnchorTracker.isFailedAnchor(relPath, searchAnchor),
+          duplicateProposalChecker: (
+            toolName: string,
+            inputPayload: unknown,
+          ) => {
+            const record = this.duplicateProposalDetector.getDuplicateRecord(
+              toolName,
+              inputPayload,
+            );
+            if (record) {
+              return {
+                isDuplicate: true,
+                priorStep: record.stepNumber,
+                priorReason: record.rejectionReason,
+              };
             }
-          } catch {
             return false;
-          }
+          },
+          ineffectiveMutationChecker: (
+            toolName: string,
+            inputPayload: unknown,
+            targetPath?: string,
+          ) => {
+            if (toolName !== "edit_file" && toolName !== "write_file") {
+              return false;
+            }
+            if (!targetPath || !params.workspace?.hostPath) {
+              return false;
+            }
+            let currentSourceHash: string | undefined;
+            try {
+              const editor = new LineAnchoredEditor();
+              const safePath = editor.resolveSafePath(
+                targetPath,
+                params.workspace.hostPath,
+              );
+              if (fsSync.existsSync(safePath)) {
+                const raw = fsSync.readFileSync(safePath, "utf-8");
+                currentSourceHash = crypto
+                  .createHash("sha256")
+                  .update(raw, "utf-8")
+                  .digest("hex");
+              }
+            } catch {
+              return false;
+            }
 
-          const record = this.duplicateProposalDetector.getIneffectiveMutationRecord(
-            toolName,
-            inputPayload,
-            currentSourceHash,
-            this.duplicateProposalDetector.getWorkspaceMutationVersion()
-          );
-          if (record) {
-            return {
-              isIneffective: true,
-              priorStep: record.stepNumber,
-              reason: `Identical mutation was executed at step ${record.stepNumber} and failed intermediate verification (${record.verificationClassification})`,
-            };
-          }
-          return false;
+            const record =
+              this.duplicateProposalDetector.getIneffectiveMutationRecord(
+                toolName,
+                inputPayload,
+                currentSourceHash,
+                this.duplicateProposalDetector.getWorkspaceMutationVersion(),
+              );
+            if (record) {
+              return {
+                isIneffective: true,
+                priorStep: record.stepNumber,
+                reason: `Identical mutation was executed at step ${record.stepNumber} and failed intermediate verification (${record.verificationClassification})`,
+              };
+            }
+            return false;
+          },
+          postPassMutationChecker: (toolName: string, targetPath?: string) =>
+            effectiveBudget.enablePostPassVerificationLatch !== false
+              ? this.postPassLatch.isMutationProhibited(toolName, targetPath)
+              : false,
         },
-        postPassMutationChecker: (toolName: string, targetPath?: string) =>
-          effectiveBudget.enablePostPassVerificationLatch !== false
-            ? this.postPassLatch.isMutationProhibited(toolName, targetPath)
-            : false,
-      });
+      );
 
       if (!validationResult.valid) {
         proposalRejections++;
         const rejectionTimestamp = this.clock.nowIso();
 
         const proposalToolName = (brainResult.proposal as any)?.toolName;
-        const proposalInputPayload = (brainResult.proposal as any)?.inputPayload;
+        const proposalInputPayload = (brainResult.proposal as any)
+          ?.inputPayload;
 
         this.duplicateProposalDetector.recordRejection(
           proposalToolName ?? "unknown",
           proposalInputPayload,
           validationResult.reason,
           stepCount,
-          rejectionTimestamp
+          rejectionTimestamp,
         );
 
         // Phase 43: Construct typed, bounded rejection feedback observation for the immediately next model step
@@ -2705,7 +3051,8 @@ export class AgentStepController {
           if (rawMessage.length > 0) {
             boundedMessage =
               rawMessage.length > MAX_REJECTION_FEEDBACK_CHARS
-                ? rawMessage.slice(0, MAX_REJECTION_FEEDBACK_CHARS) + " [TRUNCATED]"
+                ? rawMessage.slice(0, MAX_REJECTION_FEEDBACK_CHARS) +
+                  " [TRUNCATED]"
                 : rawMessage;
             boundedMessage = sanitizeRejectionMessage(boundedMessage);
           }
@@ -2727,14 +3074,18 @@ export class AgentStepController {
             feedbackKind: "PROPOSAL_VALIDATION_FAILED",
             stepNumber: stepCount,
             rejectionReason: validationResult.reason,
-            ...(feedbackExplanation !== undefined ? { explanation: feedbackExplanation } : {}),
+            ...(feedbackExplanation !== undefined
+              ? { explanation: feedbackExplanation }
+              : {}),
             ...((brainResult.proposal as any)?.proposalId
               ? { rejectedProposalId: (brainResult.proposal as any).proposalId }
               : {}),
             ...(proposalToolName ? { rejectedToolName: proposalToolName } : {}),
           };
 
-          const redactedContent = redactSensitiveData(feedbackContent) as Record<string, unknown>;
+          const redactedContent = redactSensitiveData(
+            feedbackContent,
+          ) as Record<string, unknown>;
           const feedbackBytes = estimateBytes(redactedContent);
 
           const feedbackObs: Observation = {
@@ -2742,7 +3093,9 @@ export class AgentStepController {
             category: "TOOL_ERROR",
             provenance: {
               entityKind: "Action",
-              entityId: (brainResult.proposal as any)?.proposalId ?? `step-${stepCount}`,
+              entityId:
+                (brainResult.proposal as any)?.proposalId ??
+                `step-${stepCount}`,
               runId,
               sequenceNumber: stepCount,
               timestamp: rejectionTimestamp,
@@ -2811,7 +3164,7 @@ export class AgentStepController {
               : {}),
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
 
         // Persist checkpoint at safe proposal rejection boundary
@@ -2819,6 +3172,16 @@ export class AgentStepController {
 
         // Rejection does not execute physical actions. Loop continues if budget permits.
         continue;
+      }
+
+      // Step D.2: A valid proposal must not execute with a lapsed lease. Rejected proposals
+      // already persisted at the rejection boundary above; surface that fenced loss explicitly.
+      if (postBrainLeaseError !== null) {
+        return assembleResult(
+          "LEASE_LOST",
+          `Worker authority lost during checkpoint persistence: ${postBrainLeaseError}`,
+          taskId,
+        );
       }
 
       // Step D.2: Evaluate Validated Proposal via Governed Reflex Interceptor
@@ -2859,9 +3222,12 @@ export class AgentStepController {
       try {
         const unvalidatedDecision = await this.reflex.evaluate(
           validationResult.proposal,
-          reflexContext
+          reflexContext,
         );
-        reflexDurationMs = Math.max(0, Math.round(performance.now() - reflexStartMonotonic));
+        reflexDurationMs = Math.max(
+          0,
+          Math.round(performance.now() - reflexStartMonotonic),
+        );
         reflexDecisionResult = validateReflexDecision(unvalidatedDecision);
 
         if (!(this.reflex instanceof NoopReflex)) {
@@ -2872,8 +3238,10 @@ export class AgentStepController {
               proposal: validationResult.proposal,
               context: reflexContext,
               decision: reflexDecisionResult,
-              reflexImplementation: (this.reflex as any).name ?? "RuleBasedReflex",
-              ruleConfigurationHash: (this.reflex as any).activeConfigHash ?? "0".repeat(64),
+              reflexImplementation:
+                (this.reflex as any).name ?? "RuleBasedReflex",
+              ruleConfigurationHash:
+                (this.reflex as any).activeConfigHash ?? "0".repeat(64),
               ruleConfig: (this.reflex as any).activeConfig,
               evaluatedAt: stepTimestamp,
             });
@@ -2889,33 +3257,42 @@ export class AgentStepController {
           return assembleResult(
             "CANCELLED",
             "Execution loop cancelled via AbortSignal during Reflex evaluation",
-            taskId
+            taskId,
           );
         }
 
-        const elapsedReflexMs = Math.max(0, Math.round(performance.now() - reflexStartMonotonic));
+        const elapsedReflexMs = Math.max(
+          0,
+          Math.round(performance.now() - reflexStartMonotonic),
+        );
         proposalRejections++;
 
         // Construct bounded structured rejection feedback observation for subsequent turn
-        const rawErrExplanation = err instanceof Error ? err.message : String(err);
+        const rawErrExplanation =
+          err instanceof Error ? err.message : String(err);
         let boundedErrMsg: string | undefined = undefined;
         if (rawErrExplanation) {
           const sanitized = sanitizeRejectionMessage(rawErrExplanation);
           boundedErrMsg =
             sanitized.length > MAX_REJECTION_FEEDBACK_CHARS
-              ? sanitized.slice(0, MAX_REJECTION_FEEDBACK_CHARS - 14) + " ...[TRUNCATED]"
+              ? sanitized.slice(0, MAX_REJECTION_FEEDBACK_CHARS - 14) +
+                " ...[TRUNCATED]"
               : sanitized;
         }
         try {
           const feedbackContent: Record<string, unknown> = {
             rejectionCategory: "REFLEX_ERROR",
             rejectionReason: "UNSUPPORTED_ACTION",
-            ...(boundedErrMsg !== undefined ? { explanation: boundedErrMsg } : {}),
+            ...(boundedErrMsg !== undefined
+              ? { explanation: boundedErrMsg }
+              : {}),
             rejectedProposalId: validationResult.proposal.proposalId,
             rejectedToolName: validationResult.proposal.toolName,
           };
 
-          const redactedContent = redactSensitiveData(feedbackContent) as Record<string, unknown>;
+          const redactedContent = redactSensitiveData(
+            feedbackContent,
+          ) as Record<string, unknown>;
           const feedbackBytes = estimateBytes(redactedContent);
 
           const feedbackObs: Observation = {
@@ -2923,7 +3300,8 @@ export class AgentStepController {
             category: "TOOL_ERROR",
             provenance: {
               entityKind: "Action",
-              entityId: validationResult.proposal.proposalId ?? `step-${stepCount}`,
+              entityId:
+                validationResult.proposal.proposalId ?? `step-${stepCount}`,
               runId,
               sequenceNumber: stepCount,
               timestamp: this.clock.now().toISOString(),
@@ -2962,13 +3340,12 @@ export class AgentStepController {
             reflexDurationMs: elapsedReflexMs,
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
         continue;
       }
 
       if (reflexDecisionResult.decision === "REJECT") {
-        console.log("REFLEX REJECTED PROPOSAL:", validationResult.proposal.toolName, reflexDecisionResult.reasonCode, reflexDecisionResult.rationale);
         proposalRejections++;
 
         this.duplicateProposalDetector.recordRejection(
@@ -2976,29 +3353,35 @@ export class AgentStepController {
           validationResult.proposal.inputPayload,
           reflexDecisionResult.reasonCode,
           stepCount,
-          stepTimestamp
+          stepTimestamp,
         );
 
         // Construct bounded structured rejection feedback observation for subsequent turn
-        const rawExplanation = reflexDecisionResult.rationale ?? reflexDecisionResult.reasonCode;
+        const rawExplanation =
+          reflexDecisionResult.rationale ?? reflexDecisionResult.reasonCode;
         let boundedMessage: string | undefined = undefined;
         if (rawExplanation) {
           const sanitized = sanitizeRejectionMessage(rawExplanation);
           boundedMessage =
             sanitized.length > MAX_REJECTION_FEEDBACK_CHARS
-              ? sanitized.slice(0, MAX_REJECTION_FEEDBACK_CHARS - 14) + " ...[TRUNCATED]"
+              ? sanitized.slice(0, MAX_REJECTION_FEEDBACK_CHARS - 14) +
+                " ...[TRUNCATED]"
               : sanitized;
         }
         try {
           const feedbackContent: Record<string, unknown> = {
             rejectionCategory: "REFLEX_REJECTION",
             rejectionReason: reflexDecisionResult.reasonCode,
-            ...(boundedMessage !== undefined ? { explanation: boundedMessage } : {}),
+            ...(boundedMessage !== undefined
+              ? { explanation: boundedMessage }
+              : {}),
             rejectedProposalId: validationResult.proposal.proposalId,
             rejectedToolName: validationResult.proposal.toolName,
           };
 
-          const redactedContent = redactSensitiveData(feedbackContent) as Record<string, unknown>;
+          const redactedContent = redactSensitiveData(
+            feedbackContent,
+          ) as Record<string, unknown>;
           const feedbackBytes = estimateBytes(redactedContent);
 
           const feedbackObs: Observation = {
@@ -3006,7 +3389,8 @@ export class AgentStepController {
             category: "TOOL_ERROR",
             provenance: {
               entityKind: "Action",
-              entityId: validationResult.proposal.proposalId ?? `step-${stepCount}`,
+              entityId:
+                validationResult.proposal.proposalId ?? `step-${stepCount}`,
               runId,
               sequenceNumber: stepCount,
               timestamp: this.clock.now().toISOString(),
@@ -3047,7 +3431,7 @@ export class AgentStepController {
             reflexDurationMs,
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
         continue;
       }
@@ -3074,14 +3458,14 @@ export class AgentStepController {
             reflexDurationMs,
             durationMs: this.clock.now().getTime() - stepStartTime,
             timestamp: stepTimestamp,
-          })
+          }),
         );
         return assembleResult(
           "DEFERRED",
           `Reflex deferred proposal execution [${reflexDecisionResult.reasonCode}]: ${
             reflexDecisionResult.rationale ?? reflexDecisionResult.reasonCode
           }`,
-          taskId
+          taskId,
         );
       }
 
@@ -3089,7 +3473,7 @@ export class AgentStepController {
       const { action } = this.proposalValidator.createActionFromProposal(
         validationResult,
         currentRun,
-        { now: stepTimestamp }
+        { now: stepTimestamp },
       );
 
       // Pre-Execution Fencing & Cancellation Check
@@ -3097,7 +3481,7 @@ export class AgentStepController {
         return assembleResult(
           "CANCELLED",
           `Aborted prior to executing Action '${action.actionId}'`,
-          taskId
+          taskId,
         );
       }
 
@@ -3107,7 +3491,7 @@ export class AgentStepController {
         return assembleResult(
           "MAX_WALL_CLOCK",
           `Wall clock ceiling reached prior to executing Action '${action.actionId}' (${preExecElapsedMs}ms >= ${effectiveBudget.maxWallClockMs}ms)`,
-          taskId
+          taskId,
         );
       }
 
@@ -3118,7 +3502,10 @@ export class AgentStepController {
           this.enableGovernedVerificationStage ??
           true;
 
-        if (isVerificationStageEnabled && (contract.spec.verificationSpecs?.length ?? 0) > 0) {
+        if (
+          isVerificationStageEnabled &&
+          (contract.spec.verificationSpecs?.length ?? 0) > 0
+        ) {
           const stageResult = await this.executeGovernedVerificationStage({
             runId,
             taskId,
@@ -3138,15 +3525,19 @@ export class AgentStepController {
             stepTimestamp,
             contextSnapshot,
             transcript,
-            assembleResult: (reason, message) => assembleResult(reason, message, taskId),
+            assembleResult: (reason, message) =>
+              assembleResult(reason, message, taskId),
           });
 
           agentActionCount = stageResult.updatedAgentActionCount;
           verificationActionCount = stageResult.updatedVerificationActionCount;
-          if (!stageResult.terminalResult && stageResult.lastVerificationActionId) {
+          if (
+            !stageResult.terminalResult &&
+            stageResult.lastVerificationActionId
+          ) {
             persistLoopCheckpoint(
               stageResult.lastVerificationActionId,
-              stageResult.lastVerificationAttemptNumber ?? null
+              stageResult.lastVerificationAttemptNumber ?? null,
             );
           }
           consecutiveFailures = stageResult.updatedConsecutiveFailures;
@@ -3165,13 +3556,14 @@ export class AgentStepController {
           const verificationEvaluation = this.evaluateCompletionVerification(
             runId,
             contract,
-            completionContext
+            completionContext,
           );
           if (verificationEvaluation.leaseLost) {
             return assembleResult(
               "LEASE_LOST",
-              verificationEvaluation.failureReason ?? `Lease lost during completion verification`,
-              taskId
+              verificationEvaluation.failureReason ??
+                `Lease lost during completion verification`,
+              taskId,
             );
           }
 
@@ -3188,13 +3580,13 @@ export class AgentStepController {
                 proposalValid: false,
                 durationMs: this.clock.now().getTime() - stepStartTime,
                 timestamp: stepTimestamp,
-              })
+              }),
             );
 
             return assembleResult(
               "COMPLETED",
               "Agent completed actions and mandatory verification succeeded",
-              taskId
+              taskId,
             );
           }
         }
@@ -3202,37 +3594,44 @@ export class AgentStepController {
         return assembleResult(
           "MAX_ACTIONS",
           `Maximum action execution ceiling reached prior to executing Action '${action.actionId}' (${agentActionCount} >= ${effectiveBudget.maxActions})`,
-          taskId
+          taskId,
         );
       }
 
       // Pre-Execution Lease Ownership & Expiration Check
       const preExecRun = this.stateStore.getRun(runId);
-      if (!preExecRun || preExecRun.leaseId !== leaseId || preExecRun.currentWorkerId !== workerId) {
+      if (
+        !preExecRun ||
+        preExecRun.leaseId !== leaseId ||
+        preExecRun.currentWorkerId !== workerId
+      ) {
         return assembleResult(
           "LEASE_LOST",
           `Lease lost prior to executing Action '${action.actionId}'`,
-          taskId
+          taskId,
         );
       }
-      if (preExecRun.leaseExpiresAt && this.clock.nowIso() >= preExecRun.leaseExpiresAt) {
+      if (
+        preExecRun.leaseExpiresAt &&
+        this.clock.nowIso() >= preExecRun.leaseExpiresAt
+      ) {
         return assembleResult(
           "LEASE_LOST",
           `Lease expired prior to executing Action '${action.actionId}' (expired at '${preExecRun.leaseExpiresAt}')`,
-          taskId
+          taskId,
         );
       }
 
       // Pre-Execution Mission Contract Active Status Check
       const preExecContract = this.stateStore.getContract(
         currentRun.contractBinding.contractId,
-        currentRun.contractBinding.version
+        currentRun.contractBinding.version,
       );
       if (!preExecContract || preExecContract.lifecycle.status !== "ACTIVE") {
         return assembleResult(
           "CONTRACT_REVOKED",
           `Mission Contract '${currentRun.contractBinding.contractId}' is no longer ACTIVE prior to executing Action '${action.actionId}'`,
-          taskId
+          taskId,
         );
       }
 
@@ -3244,13 +3643,14 @@ export class AgentStepController {
             : undefined;
         const preExecLatchCheck = this.postPassLatch.isMutationProhibited(
           action.toolName,
-          actionTargetPath
+          actionTargetPath,
         );
         if (preExecLatchCheck.prohibited) {
           return assembleResult(
             "POLICY_DENIED",
-            preExecLatchCheck.reason ?? "Target file is protected by the post-pass verification latch",
-            taskId
+            preExecLatchCheck.reason ??
+              "Target file is protected by the post-pass verification latch",
+            taskId,
           );
         }
       }
@@ -3276,34 +3676,48 @@ export class AgentStepController {
           return assembleResult(
             "LEASE_LOST",
             `Action execution fenced due to lost or expired lease: ${(err as Error).message}`,
-            taskId
+            taskId,
           );
         }
         throw err;
       }
 
       // Short-circuit approval pause/rejection before polluting repair state or working context
-      const actionErrObj = actionResult.error as { code?: unknown; message?: unknown; details?: Record<string, unknown> } | undefined;
-      if (actionResult.status === "FAILED" && actionErrObj?.code === "WAITING_APPROVAL") {
+      const actionErrObj = actionResult.error as
+        | {
+            code?: unknown;
+            message?: unknown;
+            details?: Record<string, unknown>;
+          }
+        | undefined;
+      if (
+        actionResult.status === "FAILED" &&
+        actionErrObj?.code === "WAITING_APPROVAL"
+      ) {
         const det = actionErrObj.details ?? {};
-        pendingApprovalIdResult = typeof det.approvalId === "string" ? det.approvalId : undefined;
-        pendingApprovalOpResult = typeof det.operation === "string" ? det.operation : action.toolName;
+        pendingApprovalIdResult =
+          typeof det.approvalId === "string" ? det.approvalId : undefined;
+        pendingApprovalOpResult =
+          typeof det.operation === "string" ? det.operation : action.toolName;
         return assembleResult(
           "WAITING_APPROVAL",
           typeof actionErrObj.message === "string"
             ? actionErrObj.message
             : `Tool '${action.toolName}' is waiting for operator approval`,
-          taskId
+          taskId,
         );
       }
       if (
         actionResult.status === "FAILED" &&
-        (actionErrObj?.code === "APPROVAL_REJECTED" || actionErrObj?.code === "APPROVAL_EXPIRED")
+        (actionErrObj?.code === "APPROVAL_REJECTED" ||
+          actionErrObj?.code === "APPROVAL_EXPIRED")
       ) {
         return assembleResult(
           actionErrObj.code,
-          typeof actionErrObj.message === "string" ? actionErrObj.message : actionErrObj.code,
-          taskId
+          typeof actionErrObj.message === "string"
+            ? actionErrObj.message
+            : actionErrObj.code,
+          taskId,
         );
       }
 
@@ -3321,10 +3735,14 @@ export class AgentStepController {
               status: actionResult.status,
               stepNumber: stepCount,
               ...(actionResult.output !== undefined
-                ? { outputPreview: String(JSON.stringify(actionResult.output)).slice(0, 512) }
+                ? {
+                    outputPreview: String(
+                      JSON.stringify(actionResult.output),
+                    ).slice(0, 512),
+                  }
                 : {}),
               ...(actionResult.error ? { error: actionResult.error } : {}),
-            })
+            }),
           );
           this.scopedMemory.recordEntry(
             activeTenantId,
@@ -3339,7 +3757,7 @@ export class AgentStepController {
               isIndependentlyVerified: false,
               idempotencyKey: `m42:action:${runId}:${action.actionId}:${actionResult.status}`,
               nowIso: this.clock.nowIso(),
-            }
+            },
           );
         } catch {
           // Non-fatal memory log
@@ -3360,7 +3778,7 @@ export class AgentStepController {
           repairState,
           String(cmdOut.stderr ?? ""),
           String(cmdOut.stdout ?? ""),
-          Number(cmdOut.exitCode ?? 1)
+          Number(cmdOut.exitCode ?? 1),
         );
         this.telemetry?.recordRepairLifecycle({
           outcome: "diagnosed",
@@ -3380,7 +3798,7 @@ export class AgentStepController {
                   category: diagCategory,
                   exitCode: cmdOut.exitCode,
                   summary: repairState.lastDiagnosis?.summary ?? "",
-                })
+                }),
               ),
               {
                 runId,
@@ -3389,9 +3807,11 @@ export class AgentStepController {
                 isIndependentlyVerified: false,
                 idempotencyKey: `m42:diag:${runId}:${action.actionId}`,
                 nowIso: this.clock.nowIso(),
-              }
+              },
             );
-          } catch { /* non-fatal */ }
+          } catch {
+            /* non-fatal */
+          }
         }
       }
 
@@ -3403,8 +3823,11 @@ export class AgentStepController {
       ) {
         const repairEval = this.boundedRepairLoop.evaluateProposedRepair(
           repairState,
-          canonicalJsonStringify({ toolName: action.toolName, input: action.inputPayload ?? {} }),
-          Math.max(0, this.clock.now().getTime() - stepStartTime)
+          canonicalJsonStringify({
+            toolName: action.toolName,
+            input: action.inputPayload ?? {},
+          }),
+          Math.max(0, this.clock.now().getTime() - stepStartTime),
         );
         if (!repairEval.canProceed) {
           const isStagnant =
@@ -3425,7 +3848,9 @@ export class AgentStepController {
               producer: "application.bounded_repair_loop",
               payload: {
                 status: "REPAIR_EXHAUSTED",
-                reason: isStagnant ? "REPAIR_STAGNATION" : "REPAIR_BUDGET_EXCEEDED",
+                reason: isStagnant
+                  ? "REPAIR_STAGNATION"
+                  : "REPAIR_BUDGET_EXCEEDED",
                 message: repairEval.haltReason ?? "Bounded repair loop halted",
                 iterationCount: repairState!.iterationCount,
                 cumulativeActions: repairState!.cumulativeActions,
@@ -3445,7 +3870,7 @@ export class AgentStepController {
                     reason: repairEval.haltReason,
                     iterationCount: repairState.iterationCount,
                     cumulativeActions: repairState.cumulativeActions,
-                  })
+                  }),
                 ),
                 {
                   runId,
@@ -3454,14 +3879,17 @@ export class AgentStepController {
                   isIndependentlyVerified: false,
                   idempotencyKey: `m42:repair_halt:${runId}:${action.actionId}`,
                   nowIso: this.clock.nowIso(),
-                }
+                },
               );
-            } catch { /* non-fatal */ }
+            } catch {
+              /* non-fatal */
+            }
           }
           return assembleResult(
             "REPAIR_EXHAUSTED",
-            repairEval.haltReason ?? "Bounded repair cycle halted due to budget or stagnation limit",
-            taskId
+            repairEval.haltReason ??
+              "Bounded repair cycle halted due to budget or stagnation limit",
+            taskId,
           );
         }
         this.telemetry?.recordRepairLifecycle({
@@ -3471,7 +3899,10 @@ export class AgentStepController {
       }
 
       let progressAdvisory: string | undefined;
-      const inputPayloadRecord = action.inputPayload as Record<string, unknown> | null;
+      const inputPayloadRecord = action.inputPayload as Record<
+        string,
+        unknown
+      > | null;
       if (
         actionResult.status === "SUCCEEDED" &&
         validationResult.proposal.toolName === "read_file" &&
@@ -3567,7 +3998,8 @@ export class AgentStepController {
           consecutiveIdenticalWrites = lastSuccessfulWrite.consecutiveCount;
 
           if (
-            lastSuccessfulWrite.consecutiveCount >= REPEATED_IDENTICAL_WRITE_ADVISORY_THRESHOLD &&
+            lastSuccessfulWrite.consecutiveCount >=
+              REPEATED_IDENTICAL_WRITE_ADVISORY_THRESHOLD &&
             !lastSuccessfulWrite.advisoryIssued
           ) {
             progressAdvisory =
@@ -3626,7 +4058,10 @@ export class AgentStepController {
       });
 
       // Option C: Invalidate failed-anchor tracker on fresh successful read or mutation
-      if (action.toolName === "read_file" && actionResult.status === "SUCCEEDED") {
+      if (
+        action.toolName === "read_file" &&
+        actionResult.status === "SUCCEEDED"
+      ) {
         const readPath =
           typeof (action.inputPayload as any)?.path === "string"
             ? ((action.inputPayload as any).path as string)
@@ -3650,20 +4085,39 @@ export class AgentStepController {
       }
 
       // Minimal Option D: Search zero-match recovery for failed anchors
-      if (action.toolName === "search_code" && actionResult.status === "SUCCEEDED") {
-        const searchPayload = action.inputPayload as Record<string, unknown> | null;
-        const searchOutput = actionResult.output as Record<string, unknown> | null;
-        const query = typeof searchPayload?.query === "string" ? searchPayload.query : undefined;
+      if (
+        action.toolName === "search_code" &&
+        actionResult.status === "SUCCEEDED"
+      ) {
+        const searchPayload = action.inputPayload as Record<
+          string,
+          unknown
+        > | null;
+        const searchOutput = actionResult.output as Record<
+          string,
+          unknown
+        > | null;
+        const query =
+          typeof searchPayload?.query === "string"
+            ? searchPayload.query
+            : undefined;
         const totalMatches =
           typeof searchOutput?.totalMatches === "number"
             ? searchOutput.totalMatches
             : Array.isArray(searchOutput?.matches)
-            ? searchOutput.matches.length
-            : undefined;
+              ? searchOutput.matches.length
+              : undefined;
 
         if (query && totalMatches === 0) {
-          const filePattern = typeof searchPayload?.path === "string" ? searchPayload.path : undefined;
-          const matchingFailedAnchor = this.failedAnchorTracker.findMatchingFailedAnchor(query, filePattern);
+          const filePattern =
+            typeof searchPayload?.path === "string"
+              ? searchPayload.path
+              : undefined;
+          const matchingFailedAnchor =
+            this.failedAnchorTracker.findMatchingFailedAnchor(
+              query,
+              filePattern,
+            );
           if (matchingFailedAnchor) {
             const advisoryContent: Record<string, unknown> = {
               advisoryKind: "ZERO_MATCH_FAILED_ANCHOR_SEARCH",
@@ -3674,7 +4128,9 @@ export class AgentStepController {
                 `search_code returned 0 matches for '${query}', which also previously failed as an edit_file searchAnchor in '${matchingFailedAnchor.path}'. ` +
                 `Stop retrying this anchor. Re-read '${matchingFailedAnchor.path}' using read_file to inspect the actual current file contents and select an exact literal anchor.`,
             };
-            const redactedAdvisory = redactSensitiveData(advisoryContent) as Record<string, unknown>;
+            const redactedAdvisory = redactSensitiveData(
+              advisoryContent,
+            ) as Record<string, unknown>;
             const advBytes = estimateBytes(redactedAdvisory);
             const zeroMatchObs: Observation = {
               observationId: `obs-zero-match-failed-anchor-step-${stepCount}`,
@@ -3716,19 +4172,20 @@ export class AgentStepController {
             this.contextResidencyTracker.recordRead(
               action.inputPayload as any,
               actionResult.output as any,
-              action.sequenceNumber
+              action.sequenceNumber,
             );
           } catch {
             // Defense in depth: tracker failure must not crash loop
           }
         } else if (
-          (action.toolName === "write_file" || action.toolName === "edit_file") &&
+          (action.toolName === "write_file" ||
+            action.toolName === "edit_file") &&
           actionResult.status === "SUCCEEDED"
         ) {
           try {
             this.contextResidencyTracker.recordWorkspaceMutation(
               (action.inputPayload as any)?.path,
-              action.sequenceNumber
+              action.sequenceNumber,
             );
           } catch {
             // Defense in depth
@@ -3748,7 +4205,7 @@ export class AgentStepController {
       ) {
         try {
           this.duplicateProposalDetector.recordWorkspaceMutation(
-            (action.inputPayload as any)?.path
+            (action.inputPayload as any)?.path,
           );
           this.progressLoopDetector.recordWorkspaceMutation();
         } catch {
@@ -3765,13 +4222,18 @@ export class AgentStepController {
       ) {
         if (extractReplayBlockDetails(actionResult)) {
           // Replay-blocked: never dispatched, so it is not an ineffective edit (handled in Step G).
-        } else if (actionResult.status === "FAILED" || actionResult.status === "TIMED_OUT") {
+        } else if (
+          actionResult.status === "FAILED" ||
+          actionResult.status === "TIMED_OUT"
+        ) {
           consecutiveIneffectiveEdits++;
         } else if (actionResult.status === "SUCCEEDED") {
           const cleanRoomSpecObj = activeContract.spec.verificationSpecs?.find(
-            (s) => s.ruleKind === "CLEAN_ROOM_DUAL_GATE"
+            (s) => s.ruleKind === "CLEAN_ROOM_DUAL_GATE",
           );
-          const cleanSpec = cleanRoomSpecObj?.expectedValue as CleanRoomVerificationSpec | undefined;
+          const cleanSpec = cleanRoomSpecObj?.expectedValue as
+            | CleanRoomVerificationSpec
+            | undefined;
 
           if (cleanSpec && params.workspace && this.workerRuntime.provider) {
             let testOutput: RunCommandOutput | undefined;
@@ -3798,10 +4260,12 @@ export class AgentStepController {
 
               if (execResult.status === "TIMED_OUT") {
                 isTimedOut = true;
-                errorMsg = execResult.error?.message ?? "Test execution timed out";
+                errorMsg =
+                  execResult.error?.message ?? "Test execution timed out";
               } else if (execResult.status === "FAILED") {
                 testFailed = true;
-                errorMsg = execResult.error?.message ?? "Test process failed to execute";
+                errorMsg =
+                  execResult.error?.message ?? "Test process failed to execute";
               } else if (execResult.output) {
                 testOutput = execResult.output as RunCommandOutput;
               }
@@ -3811,14 +4275,19 @@ export class AgentStepController {
             }
 
             const testDurationMs = this.clock.now().getTime() - testStart;
-            const exitCode = isTimedOut ? -1 : (testOutput?.exitCode ?? (testFailed ? 1 : 0));
+            const exitCode = isTimedOut
+              ? -1
+              : (testOutput?.exitCode ?? (testFailed ? 1 : 0));
             const stdout = testOutput?.stdout ?? "";
             const stderr = testOutput?.stderr ?? (errorMsg ? errorMsg : "");
 
-            let classification: "PASS" | "FAIL" | "TIMEOUT" | "REGRESSION" = "FAIL";
+            let classification: "PASS" | "FAIL" | "TIMEOUT" | "REGRESSION" =
+              "FAIL";
             if (isTimedOut) {
               classification = "TIMEOUT";
-            } else if (exitCode === cleanSpec.failToPass.expectedPatchedExitCode) {
+            } else if (
+              exitCode === cleanSpec.failToPass.expectedPatchedExitCode
+            ) {
               let p2pOutput: RunCommandOutput | undefined;
               let p2pTimedOut = false;
               let p2pFailed = false;
@@ -3839,13 +4308,19 @@ export class AgentStepController {
                 });
                 if (p2pExec.status === "TIMED_OUT") p2pTimedOut = true;
                 else if (p2pExec.status === "FAILED") p2pFailed = true;
-                else if (p2pExec.output) p2pOutput = p2pExec.output as RunCommandOutput;
+                else if (p2pExec.output)
+                  p2pOutput = p2pExec.output as RunCommandOutput;
               } catch {
                 p2pFailed = true;
               }
 
-              const p2pExitCode = p2pTimedOut ? -1 : (p2pOutput?.exitCode ?? (p2pFailed ? 1 : 0));
-              if (p2pTimedOut || p2pExitCode !== cleanSpec.passToPass.expectedPatchedExitCode) {
+              const p2pExitCode = p2pTimedOut
+                ? -1
+                : (p2pOutput?.exitCode ?? (p2pFailed ? 1 : 0));
+              if (
+                p2pTimedOut ||
+                p2pExitCode !== cleanSpec.passToPass.expectedPatchedExitCode
+              ) {
                 classification = "REGRESSION";
               } else {
                 classification = "PASS";
@@ -3865,19 +4340,26 @@ export class AgentStepController {
                   ? ((action.inputPayload as any).path as string)
                   : undefined;
               if (targetRelPath) {
-                this.duplicateProposalDetector.clearIneffectiveForTarget(targetRelPath);
+                this.duplicateProposalDetector.clearIneffectiveForTarget(
+                  targetRelPath,
+                );
               }
 
               if (effectiveBudget.enablePostPassVerificationLatch !== false) {
-
                 if (targetRelPath) {
                   let currentTargetHash: string | undefined;
                   if (params.workspace?.hostPath) {
                     try {
                       const editor = new LineAnchoredEditor();
-                      const safePath = editor.resolveSafePath(targetRelPath, params.workspace.hostPath);
+                      const safePath = editor.resolveSafePath(
+                        targetRelPath,
+                        params.workspace.hostPath,
+                      );
                       const raw = fsSync.readFileSync(safePath, "utf-8");
-                      currentTargetHash = crypto.createHash("sha256").update(raw, "utf-8").digest("hex");
+                      currentTargetHash = crypto
+                        .createHash("sha256")
+                        .update(raw, "utf-8")
+                        .digest("hex");
                     } catch {
                       // Best-effort hash calculation
                     }
@@ -3903,12 +4385,12 @@ export class AgentStepController {
                           runId,
                           timestamp: this.clock.nowIso(),
                           eventType: "verification.latched",
-                        schemaVersion: 1,
-                        producer: "application.agent_step_controller",
-                        payload: {
-                          stepNumber: stepCount,
-                          protectedPath: targetRelPath,
-                          targetHash: currentTargetHash,
+                          schemaVersion: 1,
+                          producer: "application.agent_step_controller",
+                          payload: {
+                            stepNumber: stepCount,
+                            protectedPath: targetRelPath,
+                            targetHash: currentTargetHash,
                             f2pExitCode: exitCode,
                             p2pExitCode: 0,
                             actionId: action.actionId,
@@ -3923,21 +4405,28 @@ export class AgentStepController {
                   // Authoritative Clean-Room Completion Verification Gate
                   if (this.cleanRoomVerifier && params.workspace) {
                     try {
-                      const cleanRoomOutcome = await this.cleanRoomVerifier.verifyCandidatePatch({
-                        runId,
-                        taskId,
-                        workerId,
-                        leaseId,
-                        contract: activeContract,
-                        spec: cleanSpec,
-                        agentWorkspace: params.workspace,
-                        abortSignal: params.abortSignal,
-                      });
+                      const cleanRoomOutcome =
+                        await this.cleanRoomVerifier.verifyCandidatePatch({
+                          runId,
+                          taskId,
+                          workerId,
+                          leaseId,
+                          contract: activeContract,
+                          spec: cleanSpec,
+                          agentWorkspace: params.workspace,
+                          abortSignal: params.abortSignal,
+                        });
                       const crLeaseError = hasActiveLeaseAuthority();
                       if (crLeaseError !== null) {
-                        return assembleResult("LEASE_LOST", crLeaseError, taskId);
+                        return assembleResult(
+                          "LEASE_LOST",
+                          crLeaseError,
+                          taskId,
+                        );
                       }
-                      this.postPassLatch.recordCleanRoomResult(cleanRoomOutcome);
+                      this.postPassLatch.recordCleanRoomResult(
+                        cleanRoomOutcome,
+                      );
 
                       if (cleanRoomOutcome.replayBlock) {
                         // Clean-room test command refused by the replay gate: verification did not run.
@@ -3946,35 +4435,39 @@ export class AgentStepController {
                           return assembleResult(
                             "POLICY_DENIED",
                             `Repeated clean-room verification blocked by an uncertain prior execution (${replayBlockCount} replay blocks in this run)`,
-                            taskId
+                            taskId,
                           );
                         }
-                        pendingActionRecoveryObservation = this.buildReplayBlockFeedback({
-                          details: cleanRoomOutcome.replayBlock,
-                          runId,
-                          entityId:
-                            cleanRoomOutcome.replayBlock.priorActionId ?? `clean-room-step-${stepCount}`,
-                          stepCount,
-                          source: "CLEAN_ROOM_VERIFICATION",
-                        });
+                        pendingActionRecoveryObservation =
+                          this.buildReplayBlockFeedback({
+                            details: cleanRoomOutcome.replayBlock,
+                            runId,
+                            entityId:
+                              cleanRoomOutcome.replayBlock.priorActionId ??
+                              `clean-room-step-${stepCount}`,
+                            stepCount,
+                            source: "CLEAN_ROOM_VERIFICATION",
+                          });
                       }
 
                       if (cleanRoomOutcome.status === "VERIFIED") {
-                        const verificationEvaluation = this.evaluateCompletionVerification(
-                          runId,
-                          activeContract,
-                          {
-                            cleanRoomVerifierAvailable: true,
-                            workspaceAvailable: true,
-                            cleanRoomOutcome,
-                            leaseFencing: { workerId, leaseId },
-                          }
-                        );
+                        const verificationEvaluation =
+                          this.evaluateCompletionVerification(
+                            runId,
+                            activeContract,
+                            {
+                              cleanRoomVerifierAvailable: true,
+                              workspaceAvailable: true,
+                              cleanRoomOutcome,
+                              leaseFencing: { workerId, leaseId },
+                            },
+                          );
                         if (verificationEvaluation.leaseLost) {
                           return assembleResult(
                             "LEASE_LOST",
-                            verificationEvaluation.failureReason ?? `Lease lost during completion verification`,
-                            taskId
+                            verificationEvaluation.failureReason ??
+                              `Lease lost during completion verification`,
+                            taskId,
                           );
                         }
                         if (verificationEvaluation.verified) {
@@ -3983,9 +4476,11 @@ export class AgentStepController {
                               stepNumber: stepCount,
                               contextSnapshotId: contextSnapshot.snapshotId,
                               contextHash: contextSnapshot.contextHash,
-                              contextEstimatedTokens: contextSnapshot.totalEstimatedTokens,
+                              contextEstimatedTokens:
+                                contextSnapshot.totalEstimatedTokens,
                               contextBytes: contextSnapshot.totalBytes,
-                              contextObservationsCount: contextSnapshot.observations.length,
+                              contextObservationsCount:
+                                contextSnapshot.observations.length,
                               proposalId: validationResult.proposal.proposalId,
                               toolName: validationResult.proposal.toolName,
                               inputHash: action.inputHash,
@@ -4002,15 +4497,16 @@ export class AgentStepController {
                               actionStatus: actionResult.status,
                               actionOutput: actionResult.output,
                               actionError: actionResult.error,
-                              durationMs: this.clock.now().getTime() - stepStartTime,
+                              durationMs:
+                                this.clock.now().getTime() - stepStartTime,
                               timestamp: stepTimestamp,
-                            })
+                            }),
                           );
 
                           return assembleResult(
                             "COMPLETED",
                             "Authoritative clean-room verification succeeded after post-pass verification latch activation",
-                            taskId
+                            taskId,
                           );
                         }
                       }
@@ -4024,8 +4520,14 @@ export class AgentStepController {
               consecutiveIneffectiveEdits++;
             }
 
-            const boundStdout = stdout.length > 512 ? stdout.slice(0, 500) + " [TRUNCATED]" : stdout;
-            const boundStderr = stderr.length > 512 ? stderr.slice(0, 500) + " [TRUNCATED]" : stderr;
+            const boundStdout =
+              stdout.length > 512
+                ? stdout.slice(0, 500) + " [TRUNCATED]"
+                : stdout;
+            const boundStderr =
+              stderr.length > 512
+                ? stderr.slice(0, 500) + " [TRUNCATED]"
+                : stderr;
 
             // Option B: Source-grounded verification context snapshot for failed/regressed mutations
             let currentSourceContext: string | undefined;
@@ -4039,9 +4541,15 @@ export class AgentStepController {
               if (targetRelPath && params.workspace?.hostPath) {
                 try {
                   const editor = new LineAnchoredEditor();
-                  const safePath = editor.resolveSafePath(targetRelPath, params.workspace.hostPath);
+                  const safePath = editor.resolveSafePath(
+                    targetRelPath,
+                    params.workspace.hostPath,
+                  );
                   const rawSource = fsSync.readFileSync(safePath, "utf-8");
-                  const currentSourceHash = crypto.createHash("sha256").update(rawSource, "utf-8").digest("hex");
+                  const currentSourceHash = crypto
+                    .createHash("sha256")
+                    .update(rawSource, "utf-8")
+                    .digest("hex");
                   this.duplicateProposalDetector.recordIneffectiveMutation({
                     toolName: action.toolName,
                     inputPayload: action.inputPayload,
@@ -4049,22 +4557,37 @@ export class AgentStepController {
                     stepNumber: stepCount,
                     verificationClassification: classification,
                     sourceHash: currentSourceHash,
-                    workspaceMutationVersion: this.duplicateProposalDetector.getWorkspaceMutationVersion(),
+                    workspaceMutationVersion:
+                      this.duplicateProposalDetector.getWorkspaceMutationVersion(),
                     timestamp: this.clock.nowIso(),
                   });
                   const MAX_SOURCE_BYTES = 2048;
                   const TRUNCATION_SUFFIX = "\n... [TRUNCATED]";
-                  const suffixBytes = Buffer.byteLength(TRUNCATION_SUFFIX, "utf-8");
-                  if (Buffer.byteLength(rawSource, "utf-8") > MAX_SOURCE_BYTES) {
-                    const sliceLen = Math.max(0, MAX_SOURCE_BYTES - suffixBytes);
-                    const buf = Buffer.from(rawSource, "utf-8").subarray(0, sliceLen);
-                    currentSourceContext = buf.toString("utf-8") + TRUNCATION_SUFFIX;
+                  const suffixBytes = Buffer.byteLength(
+                    TRUNCATION_SUFFIX,
+                    "utf-8",
+                  );
+                  if (
+                    Buffer.byteLength(rawSource, "utf-8") > MAX_SOURCE_BYTES
+                  ) {
+                    const sliceLen = Math.max(
+                      0,
+                      MAX_SOURCE_BYTES - suffixBytes,
+                    );
+                    const buf = Buffer.from(rawSource, "utf-8").subarray(
+                      0,
+                      sliceLen,
+                    );
+                    currentSourceContext =
+                      buf.toString("utf-8") + TRUNCATION_SUFFIX;
                   } else {
                     currentSourceContext = rawSource;
                   }
                 } catch (sourceErr: unknown) {
                   sourceReadError =
-                    sourceErr instanceof Error ? sourceErr.message : String(sourceErr);
+                    sourceErr instanceof Error
+                      ? sourceErr.message
+                      : String(sourceErr);
                 }
               }
             }
@@ -4085,32 +4608,45 @@ export class AgentStepController {
                 : null;
 
             const testFeedbackContent: Record<string, unknown> = {
-              testType: classification === "REGRESSION" ? "PASS_TO_PASS" : "FAIL_TO_PASS",
-              testCommand: classification === "REGRESSION" ? cleanSpec.passToPass.testCommand : cleanSpec.failToPass.testCommand,
+              testType:
+                classification === "REGRESSION"
+                  ? "PASS_TO_PASS"
+                  : "FAIL_TO_PASS",
+              testCommand:
+                classification === "REGRESSION"
+                  ? cleanSpec.passToPass.testCommand
+                  : cleanSpec.failToPass.testCommand,
               exitCode,
               classification,
               isTimedOut,
               durationMs: testDurationMs,
               ...(boundStdout ? { stdout: boundStdout } : {}),
               ...(boundStderr ? { stderr: boundStderr } : {}),
-              ...(currentSourceContext !== undefined ? { currentSourceContext } : {}),
+              ...(currentSourceContext !== undefined
+                ? { currentSourceContext }
+                : {}),
               ...(sourceReadError !== undefined ? { sourceReadError } : {}),
               ...(recoveryGuidance?.verificationAnalysis !== undefined
-                ? { verificationAnalysis: recoveryGuidance.verificationAnalysis }
+                ? {
+                    verificationAnalysis: recoveryGuidance.verificationAnalysis,
+                  }
                 : {}),
               ...(recoveryGuidance?.recoveryAdvisory !== undefined
                 ? { recoveryAdvisory: recoveryGuidance.recoveryAdvisory }
                 : {}),
-              summary: classification === "PASS"
-                ? `Verification tests PASSED (exit code ${exitCode}). The defect appears repaired.`
-                : classification === "REGRESSION"
-                ? `Regression detected: failToPass passed but regression test (passToPass) FAILED with exit code ${exitCode}.${recoveryGuidance?.recoveryAdvisory ? ` Recovery advisory: ${recoveryGuidance.recoveryAdvisory}` : ""}`
-                : classification === "TIMEOUT"
-                ? `Verification test TIMED OUT after ${testDurationMs}ms.`
-                : `Verification test FAILED with exit code ${exitCode} (expected ${cleanSpec.failToPass.expectedPatchedExitCode}). ${boundStderr ? `Error: ${boundStderr}` : ""}${recoveryGuidance?.recoveryAdvisory ? ` Recovery advisory: ${recoveryGuidance.recoveryAdvisory}` : ""}`,
+              summary:
+                classification === "PASS"
+                  ? `Verification tests PASSED (exit code ${exitCode}). The defect appears repaired.`
+                  : classification === "REGRESSION"
+                    ? `Regression detected: failToPass passed but regression test (passToPass) FAILED with exit code ${exitCode}.${recoveryGuidance?.recoveryAdvisory ? ` Recovery advisory: ${recoveryGuidance.recoveryAdvisory}` : ""}`
+                    : classification === "TIMEOUT"
+                      ? `Verification test TIMED OUT after ${testDurationMs}ms.`
+                      : `Verification test FAILED with exit code ${exitCode} (expected ${cleanSpec.failToPass.expectedPatchedExitCode}). ${boundStderr ? `Error: ${boundStderr}` : ""}${recoveryGuidance?.recoveryAdvisory ? ` Recovery advisory: ${recoveryGuidance.recoveryAdvisory}` : ""}`,
             };
 
-            const redactedContent = redactSensitiveData(testFeedbackContent) as Record<string, unknown>;
+            const redactedContent = redactSensitiveData(
+              testFeedbackContent,
+            ) as Record<string, unknown>;
             const estBytes = estimateBytes(redactedContent);
 
             const testObs: Observation = {
@@ -4176,9 +4712,8 @@ export class AgentStepController {
             : {}),
           durationMs: this.clock.now().getTime() - stepStartTime,
           timestamp: stepTimestamp,
-        })
+        }),
       );
-
 
       // Step G: Process Action Execution Outcome
       if (actionResult.status === "UNKNOWN") {
@@ -4186,7 +4721,7 @@ export class AgentStepController {
         return assembleResult(
           "UNKNOWN_EXECUTION",
           `Action '${action.actionId}' produced UNKNOWN execution outcome: physical side effects are uncertain`,
-          taskId
+          taskId,
         );
       }
 
@@ -4194,7 +4729,7 @@ export class AgentStepController {
         return assembleResult(
           "LEASE_LOST",
           `Action '${action.actionId}' execution fenced due to lost lease`,
-          taskId
+          taskId,
         );
       }
 
@@ -4202,7 +4737,7 @@ export class AgentStepController {
         return assembleResult(
           "CANCELLED",
           `Action '${action.actionId}' was cancelled during execution`,
-          taskId
+          taskId,
         );
       }
 
@@ -4217,7 +4752,7 @@ export class AgentStepController {
             "POLICY_DENIED",
             `Repeated proposal blocked by an uncertain prior execution: Action '${action.actionId}' was ` +
               `refused again (${replayBlockCount} replay blocks in this run)`,
-            taskId
+            taskId,
           );
         }
 
@@ -4231,7 +4766,10 @@ export class AgentStepController {
         continue;
       }
 
-      if (actionResult.status === "FAILED" || actionResult.status === "TIMED_OUT") {
+      if (
+        actionResult.status === "FAILED" ||
+        actionResult.status === "TIMED_OUT"
+      ) {
         consecutiveFailures++;
         if (repairState) {
           hasObservedRepairFailure = true;
@@ -4245,9 +4783,12 @@ export class AgentStepController {
             repairState,
             failMsg,
             "",
-            actionResult.status === "TIMED_OUT" ? -1 : 1
+            actionResult.status === "TIMED_OUT" ? -1 : 1,
           );
-          this.telemetry?.recordRepairLifecycle({ outcome: "diagnosed", category: diagCat });
+          this.telemetry?.recordRepairLifecycle({
+            outcome: "diagnosed",
+            category: diagCat,
+          });
           if (this.scopedMemory) {
             try {
               this.scopedMemory.recordEntry(
@@ -4261,7 +4802,7 @@ export class AgentStepController {
                     toolName: action.toolName,
                     category: diagCat,
                     message: failMsg.slice(0, 500),
-                  })
+                  }),
                 ),
                 {
                   runId,
@@ -4270,20 +4811,25 @@ export class AgentStepController {
                   isIndependentlyVerified: false,
                   idempotencyKey: `m42:fail:${runId}:${action.actionId}`,
                   nowIso: this.clock.nowIso(),
-                }
+                },
               );
-            } catch { /* non-fatal */ }
+            } catch {
+              /* non-fatal */
+            }
           }
         }
 
         // Phase 48A & 48D: Add bounded recovery feedback and track failed edit_file search anchors
-        if (action.toolName === "edit_file" && actionResult.status === "FAILED") {
+        if (
+          action.toolName === "edit_file" &&
+          actionResult.status === "FAILED"
+        ) {
           const rawError =
             actionResult.error instanceof Error
               ? actionResult.error.message
               : typeof (actionResult.error as any)?.message === "string"
-              ? (actionResult.error as any).message
-              : String(actionResult.error ?? "");
+                ? (actionResult.error as any).message
+                : String(actionResult.error ?? "");
 
           const errorSubcode = (actionResult.error as any)?.subcode;
           const isStalePrecondition =
@@ -4300,9 +4846,18 @@ export class AgentStepController {
               rawError.includes("occurred multiple times"));
 
           if (isStalePrecondition || isMissing || isAmbiguous) {
-            const editPayload = action.inputPayload as Record<string, unknown> | null;
-            const targetPath = typeof editPayload?.path === "string" ? editPayload.path : "target file";
-            const searchAnchor = typeof editPayload?.searchAnchor === "string" ? editPayload.searchAnchor : undefined;
+            const editPayload = action.inputPayload as Record<
+              string,
+              unknown
+            > | null;
+            const targetPath =
+              typeof editPayload?.path === "string"
+                ? editPayload.path
+                : "target file";
+            const searchAnchor =
+              typeof editPayload?.searchAnchor === "string"
+                ? editPayload.searchAnchor
+                : undefined;
 
             // Option C: Record failed anchor in tracker (only for missing or ambiguous anchors)
             if ((isMissing || isAmbiguous) && targetPath && searchAnchor) {
@@ -4310,7 +4865,7 @@ export class AgentStepController {
                 targetPath,
                 searchAnchor,
                 isMissing ? "MISSING" : "AMBIGUOUS",
-                stepCount
+                stepCount,
               );
             }
 
@@ -4321,16 +4876,16 @@ export class AgentStepController {
                 `3) Propose a localized edit without supplying any invented or external digest. ` +
                 `4) Do not copy hash strings from mission context or other observations.`
               : isMissing
-              ? `Search anchor not found in '${targetPath}'. To recover: ` +
-                `1) Re-read the file or inspect the most recent actual source output. ` +
-                `2) Copy an exact literal text fragment from that source. Do not invent function declarations, helper names, or code structures not present in the target file. ` +
-                `3) Choose a smaller, unique anchor around the intended change. ` +
-                `4) Avoid pseudo-selectors such as line:10. ` +
-                `5) Use edit_file with the verified literal anchor rather than retrying a prohibited whole-file overwrite.`
-              : `Search anchor occurred multiple times in '${targetPath}'. To recover: ` +
-                `1) Include more surrounding context lines in the searchAnchor to make it unique. ` +
-                `2) Re-read the file using read_file to inspect the actual source. ` +
-                `3) Propose edit_file with the expanded unique anchor.`;
+                ? `Search anchor not found in '${targetPath}'. To recover: ` +
+                  `1) Re-read the file or inspect the most recent actual source output. ` +
+                  `2) Copy an exact literal text fragment from that source. Do not invent function declarations, helper names, or code structures not present in the target file. ` +
+                  `3) Choose a smaller, unique anchor around the intended change. ` +
+                  `4) Avoid pseudo-selectors such as line:10. ` +
+                  `5) Use edit_file with the verified literal anchor rather than retrying a prohibited whole-file overwrite.`
+                : `Search anchor occurred multiple times in '${targetPath}'. To recover: ` +
+                  `1) Include more surrounding context lines in the searchAnchor to make it unique. ` +
+                  `2) Re-read the file using read_file to inspect the actual source. ` +
+                  `3) Propose edit_file with the expanded unique anchor.`;
 
             const recoveryContent: Record<string, unknown> = {
               feedbackKind: "ACTION_RECOVERY_GUIDANCE",
@@ -4340,15 +4895,17 @@ export class AgentStepController {
               failureReason: isStalePrecondition
                 ? "STALE_EDIT_PRECONDITION"
                 : isMissing
-                ? "SEARCH_ANCHOR_NOT_FOUND"
-                : "AMBIGUOUS_ANCHOR",
+                  ? "SEARCH_ANCHOR_NOT_FOUND"
+                  : "AMBIGUOUS_ANCHOR",
               guidance: recoveryGuidance,
               rawError: isStalePrecondition
                 ? "Stale edit precondition failed: file content hash did not match expected precondition."
                 : sanitizeRejectionMessage(rawError),
             };
 
-            const redactedContent = redactSensitiveData(recoveryContent) as Record<string, unknown>;
+            const redactedContent = redactSensitiveData(
+              recoveryContent,
+            ) as Record<string, unknown>;
             const estBytes = estimateBytes(redactedContent);
 
             const recoveryObs: Observation = {
@@ -4450,7 +5007,10 @@ export class AgentStepController {
       }
 
       // Safe step boundary: persist durable checkpoint after step execution and all updates
-      persistLoopCheckpoint(action.actionId, (actionResult as any)?.attemptNumber ?? null);
+      persistLoopCheckpoint(
+        action.actionId,
+        (actionResult as any)?.attemptNumber ?? null,
+      );
     }
   }
 
@@ -4464,7 +5024,10 @@ export class AgentStepController {
     readonly runId: string;
     readonly entityId: string;
     readonly stepCount: number;
-    readonly source: "ACTION_LOOP" | "VERIFICATION_STAGE" | "CLEAN_ROOM_VERIFICATION";
+    readonly source:
+      | "ACTION_LOOP"
+      | "VERIFICATION_STAGE"
+      | "CLEAN_ROOM_VERIFICATION";
   }): Observation | null {
     const content = redactSensitiveData({
       feedbackKind: "REPLAY_BLOCKED_UNCERTAIN_PRIOR_ATTEMPT",
@@ -4542,7 +5105,7 @@ export class AgentStepController {
     readonly transcript: StepTranscriptEntry[];
     readonly assembleResult: (
       reason: StepControllerTerminalReason,
-      message: string
+      message: string,
     ) => StepControllerResult;
   }): Promise<{
     readonly updatedAgentActionCount: number;
@@ -4576,12 +5139,17 @@ export class AgentStepController {
 
     // A command declared by an EXIT_CODE_ZERO verification spec is a check, not a workspace mutation:
     // counting it as one would invalidate earlier verification passes and re-execute them.
-    const isVerificationSpecCommand = (act: { toolName: string; inputPayload: unknown }): boolean =>
+    const isVerificationSpecCommand = (act: {
+      toolName: string;
+      inputPayload: unknown;
+    }): boolean =>
       vSpecs.some((s) => {
         if (s.ruleKind !== "EXIT_CODE_ZERO") return false;
         const expected = s.expectedValue as Record<string, unknown> | undefined;
         const specTool = (expected?.toolName as string) ?? "run_command";
-        const specArgv = Array.isArray(expected?.argv) ? (expected!.argv as readonly unknown[]) : undefined;
+        const specArgv = Array.isArray(expected?.argv)
+          ? (expected!.argv as readonly unknown[])
+          : undefined;
         if (act.toolName !== specTool || !specArgv) return false;
         const inputArgv = (act.inputPayload as any)?.argv;
         return (
@@ -4593,14 +5161,20 @@ export class AgentStepController {
 
     // 1. Check prerequisite mutation requirement
     const requiresMutation = vSpecs.some(
-      (s) => (s.expectedValue as Record<string, unknown> | undefined)?.requireMutation
+      (s) =>
+        (s.expectedValue as Record<string, unknown> | undefined)
+          ?.requireMutation,
     );
 
     let lastWriteActionIndex = -1;
     for (let i = actions.length - 1; i >= 0; i--) {
       const act = actions[i]!;
       // Mutation can be performed by write_file, edit_file, or mutating run_command
-      if (act.toolName === "write_file" || act.toolName === "edit_file" || act.toolName === "run_command") {
+      if (
+        act.toolName === "write_file" ||
+        act.toolName === "edit_file" ||
+        act.toolName === "run_command"
+      ) {
         if (isVerificationSpecCommand(act)) continue;
         const attempts = this.stateStore.getAttemptsForAction(act.actionId);
         if (attempts.some((att) => att.status === "SUCCEEDED")) {
@@ -4620,7 +5194,10 @@ export class AgentStepController {
       };
     }
 
-    const actionsAfterLastWrite = lastWriteActionIndex >= 0 ? actions.slice(lastWriteActionIndex + 1) : actions;
+    const actionsAfterLastWrite =
+      lastWriteActionIndex >= 0
+        ? actions.slice(lastWriteActionIndex + 1)
+        : actions;
 
     // 2. Determine verification actions to execute
     interface VerificationActionTask {
@@ -4633,18 +5210,25 @@ export class AgentStepController {
     const tasksToExecute: VerificationActionTask[] = [];
 
     const maxVerificationActions =
-      params.effectiveBudget.maxVerificationActions ?? DEFAULT_MAX_VERIFICATION_ACTIONS;
+      params.effectiveBudget.maxVerificationActions ??
+      DEFAULT_MAX_VERIFICATION_ACTIONS;
     const maxVerificationWallClockMs =
-      params.effectiveBudget.maxVerificationWallClockMs ?? DEFAULT_MAX_VERIFICATION_WALL_CLOCK_MS;
+      params.effectiveBudget.maxVerificationWallClockMs ??
+      DEFAULT_MAX_VERIFICATION_WALL_CLOCK_MS;
     // Deterministic per-command ceiling (stable input hash across replay): never above the verification budget.
     const verificationCommandTimeoutMs = Math.max(
       1,
-      Math.min(60000, params.contract.spec.resourceLimits.timeoutMs, maxVerificationWallClockMs)
+      Math.min(
+        60000,
+        params.contract.spec.resourceLimits.timeoutMs,
+        maxVerificationWallClockMs,
+      ),
     );
 
     // 2a. Diff requirement
     const requiresDiff = vSpecs.some(
-      (s) => (s.expectedValue as Record<string, unknown> | undefined)?.requireDiff
+      (s) =>
+        (s.expectedValue as Record<string, unknown> | undefined)?.requireDiff,
     );
     if (requiresDiff) {
       const hasDiffAfterMutation = actionsAfterLastWrite.some((a) => {
@@ -4664,8 +5248,11 @@ export class AgentStepController {
     // 2b. Test command requirements (EXIT_CODE_ZERO)
     for (const spec of vSpecs) {
       if (spec.ruleKind === "EXIT_CODE_ZERO") {
-        const expected = spec.expectedValue as Record<string, unknown> | undefined;
-        const targetTool = ((expected?.toolName as string) ?? "run_command") as ToolName;
+        const expected = spec.expectedValue as
+          | Record<string, unknown>
+          | undefined;
+        const targetTool = ((expected?.toolName as string) ??
+          "run_command") as ToolName;
         const targetArgv = Array.isArray(expected?.argv)
           ? (expected!.argv as readonly string[])
           : undefined;
@@ -4677,17 +5264,19 @@ export class AgentStepController {
             const inputArgv = (a.inputPayload as any)?.argv;
             if (!Array.isArray(inputArgv)) return false;
             if (inputArgv.length !== targetArgv.length) return false;
-            if (!inputArgv.every((v, idx) => v === targetArgv[idx])) return false;
+            if (!inputArgv.every((v, idx) => v === targetArgv[idx]))
+              return false;
           }
           const attempts = this.stateStore.getAttemptsForAction(a.actionId);
           const latestAttempt = attempts[attempts.length - 1];
           if (!latestAttempt) return false;
           const exitCode =
-            latestAttempt.exitCode !== null && latestAttempt.exitCode !== undefined
+            latestAttempt.exitCode !== null &&
+            latestAttempt.exitCode !== undefined
               ? latestAttempt.exitCode
               : (latestAttempt.outputPayload as any)?.exitCode !== undefined
-              ? (latestAttempt.outputPayload as any).exitCode
-              : null;
+                ? (latestAttempt.outputPayload as any).exitCode
+                : null;
           return exitCode === 0;
         });
 
@@ -4710,15 +5299,22 @@ export class AgentStepController {
                 inputArgv.every((v, idx) => v === targetArgv[idx]);
             }
             if (matchesArgv) {
-              const attempts = this.stateStore.getAttemptsForAction(lastAction.actionId);
+              const attempts = this.stateStore.getAttemptsForAction(
+                lastAction.actionId,
+              );
               const latestAttempt = attempts[attempts.length - 1];
               const exitCode =
-                latestAttempt?.exitCode !== null && latestAttempt?.exitCode !== undefined
+                latestAttempt?.exitCode !== null &&
+                latestAttempt?.exitCode !== undefined
                   ? latestAttempt.exitCode
-                  : (latestAttempt?.outputPayload as any)?.exitCode !== undefined
-                  ? (latestAttempt?.outputPayload as any).exitCode
-                  : null;
-              if (latestAttempt?.status === "FAILED" || (exitCode !== null && exitCode !== 0)) {
+                  : (latestAttempt?.outputPayload as any)?.exitCode !==
+                      undefined
+                    ? (latestAttempt?.outputPayload as any).exitCode
+                    : null;
+              if (
+                latestAttempt?.status === "FAILED" ||
+                (exitCode !== null && exitCode !== 0)
+              ) {
                 // The exact verification command failed on the latest action, and no intervening
                 // agent actions have been performed. Do not loop.
                 continue;
@@ -4752,7 +5348,7 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "CANCELLED",
-            `Autonomous loop aborted by AbortSignal prior to verification action '${task.toolName}'`
+            `Autonomous loop aborted by AbortSignal prior to verification action '${task.toolName}'`,
           ),
         };
       }
@@ -4767,7 +5363,7 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "MAX_WALL_CLOCK",
-            `Run wall clock ceiling reached prior to verification action '${task.toolName}' (${totalElapsedMs}ms >= ${params.effectiveBudget.maxWallClockMs}ms)`
+            `Run wall clock ceiling reached prior to verification action '${task.toolName}' (${totalElapsedMs}ms >= ${params.effectiveBudget.maxWallClockMs}ms)`,
           ),
         };
       }
@@ -4782,7 +5378,7 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "MAX_WALL_CLOCK",
-            `Verification wall clock ceiling reached prior to verification action '${task.toolName}' (${stageElapsedMs}ms >= ${maxVerificationWallClockMs}ms)`
+            `Verification wall clock ceiling reached prior to verification action '${task.toolName}' (${stageElapsedMs}ms >= ${maxVerificationWallClockMs}ms)`,
           ),
         };
       }
@@ -4796,14 +5392,18 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "MAX_ACTIONS",
-            `Maximum verification action execution ceiling reached prior to verification action '${task.toolName}' (${verificationActionCount} >= ${maxVerificationActions})`
+            `Maximum verification action execution ceiling reached prior to verification action '${task.toolName}' (${verificationActionCount} >= ${maxVerificationActions})`,
           ),
         };
       }
 
       // Check lease ownership & expiration
       const preExecRun = this.stateStore.getRun(params.runId);
-      if (!preExecRun || preExecRun.leaseId !== params.leaseId || preExecRun.currentWorkerId !== params.workerId) {
+      if (
+        !preExecRun ||
+        preExecRun.leaseId !== params.leaseId ||
+        preExecRun.currentWorkerId !== params.workerId
+      ) {
         return {
           updatedAgentActionCount: agentActionCount,
           updatedVerificationActionCount: verificationActionCount,
@@ -4811,11 +5411,14 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "LEASE_LOST",
-            `Lease lost prior to executing verification action '${task.toolName}'`
+            `Lease lost prior to executing verification action '${task.toolName}'`,
           ),
         };
       }
-      if (preExecRun.leaseExpiresAt && this.clock.nowIso() >= preExecRun.leaseExpiresAt) {
+      if (
+        preExecRun.leaseExpiresAt &&
+        this.clock.nowIso() >= preExecRun.leaseExpiresAt
+      ) {
         return {
           updatedAgentActionCount: agentActionCount,
           updatedVerificationActionCount: verificationActionCount,
@@ -4823,7 +5426,7 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "LEASE_LOST",
-            `Lease expired prior to executing verification action '${task.toolName}' (expired at '${preExecRun.leaseExpiresAt}')`
+            `Lease expired prior to executing verification action '${task.toolName}' (expired at '${preExecRun.leaseExpiresAt}')`,
           ),
         };
       }
@@ -4834,26 +5437,36 @@ export class AgentStepController {
       const actionTimestamp = this.clock.nowIso();
 
       // Determine the maximum command timeout constrained by remaining verification and run wall-clock budgets
-      const stageElapsedForTimeout = this.clock.now().getTime() - stageStartTime;
-      const remainingVerificationBudgetMs = Math.max(1, maxVerificationWallClockMs - stageElapsedForTimeout);
-      const totalElapsedForTimeout = this.clock.now().getTime() - params.startTime;
-      const remainingRunBudgetMs = Math.max(1, params.effectiveBudget.maxWallClockMs - totalElapsedForTimeout);
+      const stageElapsedForTimeout =
+        this.clock.now().getTime() - stageStartTime;
+      const remainingVerificationBudgetMs = Math.max(
+        1,
+        maxVerificationWallClockMs - stageElapsedForTimeout,
+      );
+      const totalElapsedForTimeout =
+        this.clock.now().getTime() - params.startTime;
+      const remainingRunBudgetMs = Math.max(
+        1,
+        params.effectiveBudget.maxWallClockMs - totalElapsedForTimeout,
+      );
       const effectiveCommandTimeoutMs = Math.max(
         1,
         Math.min(
           verificationCommandTimeoutMs,
           remainingVerificationBudgetMs,
-          remainingRunBudgetMs
-        )
+          remainingRunBudgetMs,
+        ),
       );
 
       const effectiveInputPayload =
-        task.inputPayload && typeof task.inputPayload === "object"
-          ? {
-              ...(task.inputPayload as Record<string, unknown>),
-              timeoutMs: effectiveCommandTimeoutMs,
-            }
-          : task.inputPayload;
+        task.toolName === "git_diff"
+          ? task.inputPayload
+          : task.inputPayload && typeof task.inputPayload === "object"
+            ? {
+                ...(task.inputPayload as Record<string, unknown>),
+                timeoutMs: effectiveCommandTimeoutMs,
+              }
+            : task.inputPayload;
 
       let actionResult: WorkerActionResult;
       try {
@@ -4886,14 +5499,15 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "BRAIN_FAILURE",
-            `Physical execution provider error during verification action '${task.toolName}': ${err instanceof Error ? err.message : String(err)}`
+            `Physical execution provider error during verification action '${task.toolName}': ${err instanceof Error ? err.message : String(err)}`,
           ),
         };
       }
 
       if (actionResult.actionId) {
         lastVerificationActionId = actionResult.actionId;
-        lastVerificationAttemptNumber = (actionResult as any)?.attemptNumber ?? null;
+        lastVerificationAttemptNumber =
+          (actionResult as any)?.attemptNumber ?? null;
       }
 
       params.transcript.push(
@@ -4916,7 +5530,7 @@ export class AgentStepController {
           actionError: actionResult.error,
           durationMs: this.clock.now().getTime() - actionStart,
           timestamp: actionTimestamp,
-        })
+        }),
       );
 
       // Outcome checks
@@ -4928,7 +5542,7 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "UNKNOWN_EXECUTION",
-            `Verification action '${actionResult.actionId}' produced UNKNOWN execution outcome: physical side effects are uncertain`
+            `Verification action '${actionResult.actionId}' produced UNKNOWN execution outcome: physical side effects are uncertain`,
           ),
         };
       }
@@ -4941,7 +5555,7 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "LEASE_LOST",
-            `Verification action '${actionResult.actionId}' execution fenced due to lost lease`
+            `Verification action '${actionResult.actionId}' execution fenced due to lost lease`,
           ),
         };
       }
@@ -4954,7 +5568,7 @@ export class AgentStepController {
           updatedReplayBlockCount: replayBlockCount,
           terminalResult: params.assembleResult(
             "CANCELLED",
-            `Verification action '${actionResult.actionId}' was cancelled during execution`
+            `Verification action '${actionResult.actionId}' was cancelled during execution`,
           ),
         };
       }
@@ -4972,7 +5586,7 @@ export class AgentStepController {
             updatedReplayBlockCount: replayBlockCount,
             terminalResult: params.assembleResult(
               "POLICY_DENIED",
-              `Repeated verification proposal blocked by an uncertain prior execution: Action '${actionResult.actionId}' was refused again (${replayBlockCount} replay blocks in this run)`
+              `Repeated verification proposal blocked by an uncertain prior execution: Action '${actionResult.actionId}' was refused again (${replayBlockCount} replay blocks in this run)`,
             ),
           };
         }
@@ -4986,7 +5600,10 @@ export class AgentStepController {
         break; // Never continue to further verification tasks, never redispatch the blocked one
       }
 
-      if (actionResult.status === "FAILED" || actionResult.status === "TIMED_OUT") {
+      if (
+        actionResult.status === "FAILED" ||
+        actionResult.status === "TIMED_OUT"
+      ) {
         consecutiveFailures++;
         break; // Stop further verification tasks on physical failure
       }
@@ -5021,6 +5638,269 @@ export class AgentStepController {
   }
 
   /**
+   * Backstop for the governed verification stage: when an EXIT_CODE_ZERO spec has no matching
+   * executed action (the stage did not run or did not cover it), execute the contract-declared
+   * command through the worker runtime under the same lease/workspace/timeout envelope, recording
+   * it as a SYSTEM_VERIFICATION action, so the completion gate judges executed evidence rather
+   * than an unrun check. Specs that already passed are skipped; a spec whose latest matching
+   * attempt failed/non-zero is never re-run (the gate must fail closed on executed evidence).
+   * Returns the updated counters and last action so the caller can checkpoint them. When execution
+   * is unavailable or inconclusive it leaves the counters untouched and the evaluator fails closed.
+   */
+  private async ensureSystemVerificationActions(params: {
+    readonly runId: string;
+    readonly contract: MissionContract;
+    readonly workerId: string;
+    readonly leaseId: string;
+    readonly workspace: {
+      readonly workspaceId: string;
+      readonly hostPath: string;
+      readonly containerMountPath?: string;
+    } | undefined;
+    readonly abortSignal?: AbortSignal;
+    readonly effectiveBudget: StepControllerBudget;
+    readonly startTime: number;
+    readonly stepStartTime: number;
+    readonly stepCount: number;
+    readonly stepTimestamp: string;
+    readonly contextSnapshot: ContextSnapshot;
+    readonly transcript: StepTranscriptEntry[];
+    readonly currentVerificationActionCount: number;
+    readonly consecutiveFailures: number;
+  }): Promise<{
+    readonly updatedVerificationActionCount: number;
+    readonly updatedConsecutiveFailures: number;
+    readonly lastVerificationActionId?: string;
+    readonly lastVerificationAttemptNumber?: number | null;
+  }> {
+    const unchanged = {
+      updatedVerificationActionCount: params.currentVerificationActionCount,
+      updatedConsecutiveFailures: params.consecutiveFailures,
+    };
+    const vSpecs = params.contract.spec.verificationSpecs ?? [];
+    const exitZeroSpecs = vSpecs.filter((s) => s.ruleKind === "EXIT_CODE_ZERO");
+    if (exitZeroSpecs.length === 0) return unchanged;
+    // Without a workspace there is nowhere to run the contract-declared check; fail closed and
+    // let the evaluator report the missing evidence.
+    if (!params.workspace) return unchanged;
+
+    let actions = this.stateStore.getActionsForRun(params.runId);
+    const activeRun = this.stateStore.getRun(params.runId);
+    if (
+      !activeRun ||
+      activeRun.leaseId !== params.leaseId ||
+      activeRun.currentWorkerId !== params.workerId ||
+      (activeRun.leaseExpiresAt && this.clock.nowIso() >= activeRun.leaseExpiresAt)
+    ) {
+      return unchanged; // fail closed; the evaluator reports LEASE_LOST
+    }
+
+    // Mirror the governed stage: a required mutation prerequisite that never succeeded means the
+    // contract cannot be satisfied, so do not execute a check and pretend the gate is satisfiable.
+    if (
+      vSpecs.some(
+        (s) => (s.expectedValue as Record<string, unknown> | undefined)?.requireMutation,
+      )
+    ) {
+      const hasSuccessfulWrite = actions.some((a) => {
+        if (
+          a.toolName !== "write_file" &&
+          a.toolName !== "edit_file" &&
+          a.toolName !== "run_command"
+        )
+          return false;
+        return this.stateStore.getAttemptsForAction(a.actionId).some(
+          (att) => att.status === "SUCCEEDED",
+        );
+      });
+      if (!hasSuccessfulWrite) return unchanged;
+    }
+
+    const maxVerificationActions =
+      params.effectiveBudget.maxVerificationActions ?? DEFAULT_MAX_VERIFICATION_ACTIONS;
+    const maxVerificationWallClockMs =
+      params.effectiveBudget.maxVerificationWallClockMs ??
+      DEFAULT_MAX_VERIFICATION_WALL_CLOCK_MS;
+    const verificationCommandTimeoutMs = Math.max(
+      1,
+      Math.min(
+        60000,
+        params.contract.spec.resourceLimits.timeoutMs,
+        maxVerificationWallClockMs,
+      ),
+    );
+    const helperStartedAt = this.clock.now().getTime();
+
+    let verificationActionCount = params.currentVerificationActionCount;
+    let consecutiveFailures = params.consecutiveFailures;
+    let lastVerificationActionId: string | undefined;
+    let lastVerificationAttemptNumber: number | null = null;
+
+    for (const spec of exitZeroSpecs) {
+      const expected = spec.expectedValue as Record<string, unknown> | undefined;
+      const targetTool = ((expected?.toolName as string) ?? "run_command") as ToolName;
+      const targetArgv = Array.isArray(expected?.argv)
+        ? (expected.argv as readonly string[])
+        : undefined;
+
+      // Mirror the evaluator: latest action with this tool/argv and its latest attempt.
+      const matchingActions = actions.filter((a) => {
+        if (a.toolName !== targetTool) return false;
+        if (!targetArgv) return true;
+        const inputArgv = (a.inputPayload as any)?.argv;
+        return (
+          Array.isArray(inputArgv) &&
+          inputArgv.length === targetArgv.length &&
+          inputArgv.every((v: unknown, i: number) => v === targetArgv[i])
+        );
+      });
+      const latestMatching =
+        matchingActions.length > 0
+          ? matchingActions[matchingActions.length - 1]!
+          : undefined;
+      if (latestMatching) {
+        // Already executed: if it passed there is nothing to do; if it failed/non-zero, do not
+        // re-run it — the gate must fail closed on the executed evidence rather than retry.
+        continue;
+      }
+
+      if (verificationActionCount >= maxVerificationActions) {
+        return {
+          updatedVerificationActionCount: verificationActionCount,
+          updatedConsecutiveFailures: consecutiveFailures,
+        };
+      }
+      const elapsedMs = this.clock.now().getTime() - params.startTime;
+      if (elapsedMs >= params.effectiveBudget.maxWallClockMs) {
+        return {
+          updatedVerificationActionCount: verificationActionCount,
+          updatedConsecutiveFailures: consecutiveFailures,
+        };
+      }
+
+      const remainingVerificationMs = Math.max(
+        1,
+        maxVerificationWallClockMs -
+          (this.clock.now().getTime() - helperStartedAt),
+      );
+      const remainingRunMs = Math.max(1, params.effectiveBudget.maxWallClockMs - elapsedMs);
+      const effectiveTimeoutMs = Math.max(
+        1,
+        Math.min(verificationCommandTimeoutMs, remainingVerificationMs, remainingRunMs),
+      );
+      const effectiveInputPayload: Record<string, unknown> = {
+        ...(targetArgv ? { argv: targetArgv } : {}),
+        timeoutMs: effectiveTimeoutMs,
+      };
+
+      verificationActionCount++;
+      const actionStart = this.clock.now().getTime();
+      const actionTimestamp = this.clock.nowIso();
+
+      let actionResult: WorkerActionResult;
+      try {
+        actionResult = await this.workerRuntime.executeAction({
+          runId: params.runId,
+          toolName: targetTool,
+          inputPayload: effectiveInputPayload,
+          leaseId: params.leaseId,
+          workspace: params.workspace,
+          timeoutMs: effectiveTimeoutMs,
+          maxOutputBytes: params.contract.spec.resourceLimits.maxOutputBytes,
+          abortSignal: params.abortSignal,
+          systemVerificationSpecId: spec.specId,
+        });
+      } catch (err: unknown) {
+        if (err instanceof LeaseLostError || err instanceof LeaseExpiredError) {
+          return {
+            updatedVerificationActionCount: verificationActionCount,
+            updatedConsecutiveFailures: consecutiveFailures,
+          };
+        }
+        consecutiveFailures++;
+        return {
+          updatedVerificationActionCount: verificationActionCount,
+          updatedConsecutiveFailures: consecutiveFailures,
+        };
+      }
+
+      if (actionResult.actionId) {
+        lastVerificationActionId = actionResult.actionId;
+        lastVerificationAttemptNumber =
+          (actionResult as any)?.attemptNumber ?? null;
+      }
+
+      params.transcript.push(
+        Object.freeze({
+          stepNumber: params.stepCount,
+          contextSnapshotId: params.contextSnapshot.snapshotId,
+          contextHash: params.contextSnapshot.contextHash,
+          contextEstimatedTokens: params.contextSnapshot.totalEstimatedTokens,
+          contextBytes: params.contextSnapshot.totalBytes,
+          contextObservationsCount: params.contextSnapshot.observations.length,
+          toolName: targetTool,
+          inputPayload: effectiveInputPayload,
+          rationale: "SYSTEM_INDEPENDENT_VERIFICATION",
+          provenance: "SYSTEM_VERIFICATION",
+          finishReason: "GOAL_REACHED",
+          proposalValid: true,
+          actionId: actionResult.actionId,
+          actionStatus: actionResult.status,
+          actionOutput: actionResult.output,
+          actionError: actionResult.error,
+          durationMs: this.clock.now().getTime() - actionStart,
+          timestamp: actionTimestamp,
+        }),
+      );
+
+      if (
+        actionResult.status === "UNKNOWN" ||
+        actionResult.status === "FENCED" ||
+        actionResult.status === "CANCELLED"
+      ) {
+        return {
+          updatedVerificationActionCount: verificationActionCount,
+          updatedConsecutiveFailures: consecutiveFailures,
+          ...(lastVerificationActionId
+            ? { lastVerificationActionId, lastVerificationAttemptNumber }
+            : {}),
+        };
+      }
+
+      if (
+        actionResult.status === "FAILED" ||
+        actionResult.status === "TIMED_OUT"
+      ) {
+        consecutiveFailures++;
+        // Keep the failed evidence; do not retry the same check in this evaluation.
+        actions = this.stateStore.getActionsForRun(params.runId);
+        continue;
+      }
+
+      // Check if command succeeded at runtime level but test exited non-zero
+      if (targetTool === "run_command") {
+        const exitCode =
+          (actionResult.output as any)?.exitCode !== undefined
+            ? (actionResult.output as any).exitCode
+            : null;
+        if (exitCode !== 0) consecutiveFailures++;
+      } else {
+        consecutiveFailures = 0;
+      }
+
+      actions = this.stateStore.getActionsForRun(params.runId);
+    }
+
+    return {
+      updatedVerificationActionCount: verificationActionCount,
+      updatedConsecutiveFailures: consecutiveFailures,
+      ...(lastVerificationActionId
+        ? { lastVerificationActionId, lastVerificationAttemptNumber }
+        : {}),
+    };
+  }
+
+  /**
    * Authoritative Completion Verification Gate (Phase 13B).
    *
    * Enforces the unskippable invariant:
@@ -5041,7 +5921,7 @@ export class AgentStepController {
   private evaluateCompletionVerification(
     runId: string,
     contract: MissionContract,
-    context: CompletionEvaluationContext
+    context: CompletionEvaluationContext,
   ): CompletionEvaluation {
     if (context.leaseFencing) {
       const activeRun = this.stateStore.getRun(runId);
@@ -5049,7 +5929,8 @@ export class AgentStepController {
         !activeRun ||
         activeRun.leaseId !== context.leaseFencing.leaseId ||
         activeRun.currentWorkerId !== context.leaseFencing.workerId ||
-        (activeRun.leaseExpiresAt && this.clock.nowIso() >= activeRun.leaseExpiresAt)
+        (activeRun.leaseExpiresAt &&
+          this.clock.nowIso() >= activeRun.leaseExpiresAt)
       ) {
         return {
           verified: false,
@@ -5077,7 +5958,7 @@ export class AgentStepController {
   private evaluateCompletionVerificationCore(
     runId: string,
     contract: MissionContract,
-    context: CompletionEvaluationContext
+    context: CompletionEvaluationContext,
   ): CompletionEvaluation {
     const vSpecs = contract.spec.verificationSpecs;
     if (!vSpecs || vSpecs.length === 0) {
@@ -5093,7 +5974,8 @@ export class AgentStepController {
         verified: false,
         unverifiable: true,
         rejectionCode: "NO_VERIFICATION_SPECS",
-        failureReason: "The Mission Contract declares no verification specifications; an empty set is not proof of completion.",
+        failureReason:
+          "The Mission Contract declares no verification specifications; an empty set is not proof of completion.",
         specResults: [],
         requirementsSummary: { "verification specifications": "none declared" },
         outstandingRequirements: ["verification specifications: none declared"],
@@ -5106,24 +5988,31 @@ export class AgentStepController {
     const requirementsSummary: Record<string, string> = {};
     const outstandingRequirements: string[] = [];
 
+    const hasSuccessfulSourceMutation = (): boolean =>
+      actions.some((a) => {
+        if (a.toolName !== "write_file" && a.toolName !== "edit_file") {
+          return false;
+        }
+        const attempts = this.stateStore.getAttemptsForAction(a.actionId);
+        return attempts.some((att) => att.status === "SUCCEEDED");
+      });
+
     // Pre-evaluate requirement statuses to provide complete feedback
     for (const spec of vSpecs) {
-      const expected = spec.expectedValue as Record<string, unknown> | undefined;
+      const expected = spec.expectedValue as
+        | Record<string, unknown>
+        | undefined;
 
       if (expected?.requireMutation) {
-        const hasSuccessfulWrite = actions.some((a) => {
-          if (a.toolName !== "write_file") return false;
-          const attempts = this.stateStore.getAttemptsForAction(a.actionId);
-          return attempts.some((att) => att.status === "SUCCEEDED");
-        });
+        const hasSuccessfulWrite = hasSuccessfulSourceMutation();
         requirementsSummary["required mutation"] = hasSuccessfulWrite
           ? "satisfied"
           : "missing";
         if (
           !hasSuccessfulWrite &&
-          !outstandingRequirements.includes("required mutation: write_file")
+          !outstandingRequirements.includes("required mutation: write_file or edit_file")
         ) {
-          outstandingRequirements.push("required mutation: write_file");
+          outstandingRequirements.push("required mutation: write_file or edit_file");
         }
       }
 
@@ -5138,7 +6027,9 @@ export class AgentStepController {
           : "missing";
         if (
           !hasSuccessfulDiff &&
-          !outstandingRequirements.includes("required diff inspection: git_diff")
+          !outstandingRequirements.includes(
+            "required diff inspection: git_diff",
+          )
         ) {
           outstandingRequirements.push("required diff inspection: git_diff");
         }
@@ -5152,11 +6043,15 @@ export class AgentStepController {
             specId: spec.specId,
             evidenceIds: [],
             reasonCode: "MISSING_EVIDENCE",
-            message: "Verification rule 'EXIT_CODE_ZERO' requires an agent workspace, but workspace is unavailable.",
+            message:
+              "Verification rule 'EXIT_CODE_ZERO' requires an agent workspace, but workspace is unavailable.",
             details: Object.freeze({
               runId,
               taskId: contract.spec.taskId,
-              tenantId: (contract.spec as any).tenantId ?? contract.spec.policy?.tenantId ?? "tenant-default",
+              tenantId:
+                (contract.spec as any).tenantId ??
+                contract.spec.policy?.tenantId ??
+                "tenant-default",
               contractId: contract.spec.contractId,
               contractVersion: contract.spec.version,
               specId: spec.specId,
@@ -5168,7 +6063,12 @@ export class AgentStepController {
             verifiedAt: this.clock.nowIso(),
           });
           const dedupToken = `verification:${runId}:${contract.spec.version}:${spec.specId}:no_workspace`;
-          this.coordinator.recordVerificationResult(runId, failureResult, dedupToken, context.leaseFencing);
+          this.coordinator.recordVerificationResult(
+            runId,
+            failureResult,
+            dedupToken,
+            context.leaseFencing,
+          );
           return {
             verified: false,
             failureReason: failureResult.message,
@@ -5199,7 +6099,7 @@ export class AgentStepController {
           const latestAction = matchingActions[matchingActions.length - 1];
           if (latestAction) {
             const attempts = this.stateStore.getAttemptsForAction(
-              latestAction.actionId
+              latestAction.actionId,
             );
             const latestAttempt =
               attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
@@ -5209,8 +6109,8 @@ export class AgentStepController {
                 latestAttempt.exitCode !== undefined
                   ? latestAttempt.exitCode
                   : (latestAttempt.outputPayload as any)?.exitCode !== undefined
-                  ? (latestAttempt.outputPayload as any).exitCode
-                  : null;
+                    ? (latestAttempt.outputPayload as any).exitCode
+                    : null;
               testPassed = exitCode === 0;
             }
           }
@@ -5229,15 +6129,13 @@ export class AgentStepController {
     }
 
     for (const spec of vSpecs) {
-      const expected = spec.expectedValue as Record<string, unknown> | undefined;
+      const expected = spec.expectedValue as
+        | Record<string, unknown>
+        | undefined;
 
-      // 1. Check optional prerequisite: source mutation (write_file)
+      // 1. Check optional prerequisite: source mutation (write_file or edit_file)
       if (expected?.requireMutation) {
-        const hasSuccessfulWrite = actions.some((a) => {
-          if (a.toolName !== "write_file") return false;
-          const attempts = this.stateStore.getAttemptsForAction(a.actionId);
-          return attempts.some((att) => att.status === "SUCCEEDED");
-        });
+        const hasSuccessfulWrite = hasSuccessfulSourceMutation();
         if (!hasSuccessfulWrite) {
           const failureResult: VerificationResult = Object.freeze({
             status: "FAILED",
@@ -5246,7 +6144,7 @@ export class AgentStepController {
             evidenceIds: [],
             reasonCode: "MISSING_EVIDENCE",
             message:
-              "Prerequisite source mutation was not performed (no successful 'write_file' found).",
+              "Prerequisite source mutation was not performed (no successful 'write_file' or 'edit_file' found).",
             details: Object.freeze({
               contractId: contract.spec.contractId,
               contractVersion: contract.spec.version,
@@ -5256,7 +6154,12 @@ export class AgentStepController {
             }),
             verifiedAt: this.clock.nowIso(),
           });
-          this.coordinator.recordVerificationResult(runId, failureResult, undefined, context.leaseFencing);
+          this.coordinator.recordVerificationResult(
+            runId,
+            failureResult,
+            undefined,
+            context.leaseFencing,
+          );
           return {
             verified: false,
             failureReason: failureResult.message,
@@ -5292,7 +6195,12 @@ export class AgentStepController {
             }),
             verifiedAt: this.clock.nowIso(),
           });
-          this.coordinator.recordVerificationResult(runId, failureResult, undefined, context.leaseFencing);
+          this.coordinator.recordVerificationResult(
+            runId,
+            failureResult,
+            undefined,
+            context.leaseFencing,
+          );
           return {
             verified: false,
             failureReason: failureResult.message,
@@ -5311,10 +6219,17 @@ export class AgentStepController {
             verified: false,
             unverifiable: true,
             rejectionCode: "CLEAN_ROOM_VERIFIER_UNAVAILABLE",
-            failureReason: "Clean-room verification is required but no CleanRoomVerifier is available.",
+            failureReason:
+              "Clean-room verification is required but no CleanRoomVerifier is available.",
             specResults,
-            requirementsSummary: { ...requirementsSummary, "clean-room verification": "verifier unavailable" },
-            outstandingRequirements: [...outstandingRequirements, "clean-room proof: VERIFIER_UNAVAILABLE"],
+            requirementsSummary: {
+              ...requirementsSummary,
+              "clean-room verification": "verifier unavailable",
+            },
+            outstandingRequirements: [
+              ...outstandingRequirements,
+              "clean-room proof: VERIFIER_UNAVAILABLE",
+            ],
           };
         }
         if (!context.workspaceAvailable) {
@@ -5322,24 +6237,43 @@ export class AgentStepController {
             verified: false,
             unverifiable: true,
             rejectionCode: "CLEAN_ROOM_WORKSPACE_UNAVAILABLE",
-            failureReason: "Clean-room verification is required but no agent workspace is available.",
+            failureReason:
+              "Clean-room verification is required but no agent workspace is available.",
             specResults,
-            requirementsSummary: { ...requirementsSummary, "clean-room verification": "workspace unavailable" },
-            outstandingRequirements: [...outstandingRequirements, "clean-room proof: WORKSPACE_UNAVAILABLE"],
+            requirementsSummary: {
+              ...requirementsSummary,
+              "clean-room verification": "workspace unavailable",
+            },
+            outstandingRequirements: [
+              ...outstandingRequirements,
+              "clean-room proof: WORKSPACE_UNAVAILABLE",
+            ],
           };
         }
         if (!context.cleanRoomOutcome) {
           cleanRoomPending = true;
           continue;
         }
-        if (context.cleanRoomOutcome.status !== "VERIFIED" || context.cleanRoomOutcome.verificationResult.status !== "VERIFIED") {
+        if (
+          context.cleanRoomOutcome.status !== "VERIFIED" ||
+          context.cleanRoomOutcome.verificationResult.status !== "VERIFIED"
+        ) {
           return {
             verified: false,
             rejectionCode: "CLEAN_ROOM_NOT_VERIFIED",
             failureReason: `Independent clean-room proof failed: ${context.cleanRoomOutcome.message}`,
-            specResults: [...specResults, context.cleanRoomOutcome.verificationResult],
-            requirementsSummary: { ...requirementsSummary, "clean-room verification": "failed" },
-            outstandingRequirements: [...outstandingRequirements, "clean-room proof: FAILED"],
+            specResults: [
+              ...specResults,
+              context.cleanRoomOutcome.verificationResult,
+            ],
+            requirementsSummary: {
+              ...requirementsSummary,
+              "clean-room verification": "failed",
+            },
+            outstandingRequirements: [
+              ...outstandingRequirements,
+              "clean-room proof: FAILED",
+            ],
           };
         }
         specResults.push(context.cleanRoomOutcome.verificationResult);
@@ -5376,7 +6310,10 @@ export class AgentStepController {
             details: Object.freeze({
               runId,
               taskId: contract.spec.taskId,
-              tenantId: (contract.spec as any).tenantId ?? contract.spec.policy?.tenantId ?? "tenant-default",
+              tenantId:
+                (contract.spec as any).tenantId ??
+                contract.spec.policy?.tenantId ??
+                "tenant-default",
               contractId: contract.spec.contractId,
               contractVersion: contract.spec.version,
               specId: spec.specId,
@@ -5388,7 +6325,12 @@ export class AgentStepController {
             verifiedAt: this.clock.nowIso(),
           });
           const dedupToken = `verification:${runId}:${contract.spec.version}:${spec.specId}:missing`;
-          this.coordinator.recordVerificationResult(runId, failureResult, dedupToken, context.leaseFencing);
+          this.coordinator.recordVerificationResult(
+            runId,
+            failureResult,
+            dedupToken,
+            context.leaseFencing,
+          );
           return {
             verified: false,
             failureReason: failureResult.message,
@@ -5411,7 +6353,10 @@ export class AgentStepController {
             details: Object.freeze({
               runId,
               taskId: contract.spec.taskId,
-              tenantId: (contract.spec as any).tenantId ?? contract.spec.policy?.tenantId ?? "tenant-default",
+              tenantId:
+                (contract.spec as any).tenantId ??
+                contract.spec.policy?.tenantId ??
+                "tenant-default",
               contractId: contract.spec.contractId,
               contractVersion: contract.spec.version,
               specId: spec.specId,
@@ -5423,7 +6368,12 @@ export class AgentStepController {
             verifiedAt: this.clock.nowIso(),
           });
           const dedupToken = `verification:${runId}:${contract.spec.version}:${spec.specId}:missing`;
-          this.coordinator.recordVerificationResult(runId, failureResult, dedupToken, context.leaseFencing);
+          this.coordinator.recordVerificationResult(
+            runId,
+            failureResult,
+            dedupToken,
+            context.leaseFencing,
+          );
           return {
             verified: false,
             failureReason: failureResult.message,
@@ -5433,8 +6383,11 @@ export class AgentStepController {
           };
         }
 
-        const attempts = this.stateStore.getAttemptsForAction(latestAction.actionId);
-        const latestAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
+        const attempts = this.stateStore.getAttemptsForAction(
+          latestAction.actionId,
+        );
+        const latestAttempt =
+          attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
         if (!latestAttempt) {
           const failureResult: VerificationResult = Object.freeze({
             status: "FAILED",
@@ -5446,7 +6399,10 @@ export class AgentStepController {
             details: Object.freeze({
               runId,
               taskId: contract.spec.taskId,
-              tenantId: (contract.spec as any).tenantId ?? contract.spec.policy?.tenantId ?? "tenant-default",
+              tenantId:
+                (contract.spec as any).tenantId ??
+                contract.spec.policy?.tenantId ??
+                "tenant-default",
               contractId: contract.spec.contractId,
               contractVersion: contract.spec.version,
               specId: spec.specId,
@@ -5458,7 +6414,12 @@ export class AgentStepController {
             verifiedAt: this.clock.nowIso(),
           });
           const dedupToken = `verification:${runId}:${contract.spec.version}:${spec.specId}:${latestAction.actionId}:no_attempt`;
-          this.coordinator.recordVerificationResult(runId, failureResult, dedupToken, context.leaseFencing);
+          this.coordinator.recordVerificationResult(
+            runId,
+            failureResult,
+            dedupToken,
+            context.leaseFencing,
+          );
           return {
             verified: false,
             failureReason: failureResult.message,
@@ -5469,11 +6430,12 @@ export class AgentStepController {
         }
 
         const exitCode =
-          latestAttempt.exitCode !== null && latestAttempt.exitCode !== undefined
+          latestAttempt.exitCode !== null &&
+          latestAttempt.exitCode !== undefined
             ? latestAttempt.exitCode
             : (latestAttempt.outputPayload as any)?.exitCode !== undefined
-            ? (latestAttempt.outputPayload as any).exitCode
-            : null;
+              ? (latestAttempt.outputPayload as any).exitCode
+              : null;
 
         const evidenceList: Evidence[] = [];
         const exitEvidence = createProcessExitEvidence(
@@ -5484,21 +6446,35 @@ export class AgentStepController {
           },
           {
             source: "INDEPENDENT_OBSERVER",
-          }
+          },
         );
         evidenceList.push(exitEvidence);
-        this.coordinator.recordEvidence(runId, exitEvidence, context.leaseFencing);
+        this.coordinator.recordEvidence(
+          runId,
+          exitEvidence,
+          context.leaseFencing,
+        );
 
-        if (latestAttempt.outputPayload !== null && latestAttempt.outputPayload !== undefined) {
-          const outputEvidence = createOutputPayloadEvidence(runId, latestAttempt.outputPayload);
+        if (
+          latestAttempt.outputPayload !== null &&
+          latestAttempt.outputPayload !== undefined
+        ) {
+          const outputEvidence = createOutputPayloadEvidence(
+            runId,
+            latestAttempt.outputPayload,
+          );
           evidenceList.push(outputEvidence);
-          this.coordinator.recordEvidence(runId, outputEvidence, context.leaseFencing);
+          this.coordinator.recordEvidence(
+            runId,
+            outputEvidence,
+            context.leaseFencing,
+          );
         }
 
         const rawVerificationResult = DeterministicVerifier.verify(
           evidenceList,
           spec,
-          this.clock.nowIso()
+          this.clock.nowIso(),
         );
         const commandHash =
           (latestAttempt.outputPayload as any)?.commandHash ??
@@ -5509,7 +6485,10 @@ export class AgentStepController {
             ...(rawVerificationResult.details ?? {}),
             runId,
             taskId: contract.spec.taskId,
-            tenantId: (contract.spec as any).tenantId ?? contract.spec.policy?.tenantId ?? "tenant-default",
+            tenantId:
+              (contract.spec as any).tenantId ??
+              contract.spec.policy?.tenantId ??
+              "tenant-default",
             contractId: contract.spec.contractId,
             contractVersion: contract.spec.version,
             specId: spec.specId,
@@ -5523,7 +6502,12 @@ export class AgentStepController {
           }),
         });
         const dedupToken = `verification:${runId}:${contract.spec.version}:${spec.specId}:${latestAction.actionId}`;
-        this.coordinator.recordVerificationResult(runId, verificationResult, dedupToken, context.leaseFencing);
+        this.coordinator.recordVerificationResult(
+          runId,
+          verificationResult,
+          dedupToken,
+          context.leaseFencing,
+        );
         specResults.push(verificationResult);
 
         if (verificationResult.status !== "VERIFIED") {
@@ -5535,23 +6519,39 @@ export class AgentStepController {
             outstandingRequirements,
           };
         }
-      } else if (spec.ruleKind === "EXACT_OUTPUT_MATCH" || spec.ruleKind === "OUTPUT_HASH_MATCH") {
+      } else if (
+        spec.ruleKind === "EXACT_OUTPUT_MATCH" ||
+        spec.ruleKind === "OUTPUT_HASH_MATCH"
+      ) {
         // Output-evidence rules
         const lastAction = actions[actions.length - 1];
-        const attempts = lastAction ? this.stateStore.getAttemptsForAction(lastAction.actionId) : [];
-        const latestAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
+        const attempts = lastAction
+          ? this.stateStore.getAttemptsForAction(lastAction.actionId)
+          : [];
+        const latestAttempt =
+          attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
 
         const evidenceList: Evidence[] = [];
-        if (latestAttempt?.outputPayload !== null && latestAttempt?.outputPayload !== undefined) {
-          const outputEvidence = createOutputPayloadEvidence(runId, latestAttempt.outputPayload);
+        if (
+          latestAttempt?.outputPayload !== null &&
+          latestAttempt?.outputPayload !== undefined
+        ) {
+          const outputEvidence = createOutputPayloadEvidence(
+            runId,
+            latestAttempt.outputPayload,
+          );
           evidenceList.push(outputEvidence);
-          this.coordinator.recordEvidence(runId, outputEvidence, context.leaseFencing);
+          this.coordinator.recordEvidence(
+            runId,
+            outputEvidence,
+            context.leaseFencing,
+          );
         }
 
         const rawVerificationResult = DeterministicVerifier.verify(
           evidenceList,
           spec,
-          this.clock.nowIso()
+          this.clock.nowIso(),
         );
         const verificationResult: VerificationResult = Object.freeze({
           ...rawVerificationResult,
@@ -5559,7 +6559,10 @@ export class AgentStepController {
             ...(rawVerificationResult.details ?? {}),
             runId,
             taskId: contract.spec.taskId,
-            tenantId: (contract.spec as any).tenantId ?? contract.spec.policy?.tenantId ?? "tenant-default",
+            tenantId:
+              (contract.spec as any).tenantId ??
+              contract.spec.policy?.tenantId ??
+              "tenant-default",
             contractId: contract.spec.contractId,
             contractVersion: contract.spec.version,
             specId: spec.specId,
@@ -5571,7 +6574,12 @@ export class AgentStepController {
           }),
         });
         const dedupToken = `verification:${runId}:${contract.spec.version}:${spec.specId}:${lastAction?.actionId ?? "none"}`;
-        this.coordinator.recordVerificationResult(runId, verificationResult, dedupToken, context.leaseFencing);
+        this.coordinator.recordVerificationResult(
+          runId,
+          verificationResult,
+          dedupToken,
+          context.leaseFencing,
+        );
         specResults.push(verificationResult);
 
         if (verificationResult.status !== "VERIFIED") {
@@ -5591,8 +6599,14 @@ export class AgentStepController {
           rejectionCode: "UNSUPPORTED_VERIFICATION_RULE",
           failureReason: `Verification rule '${String((spec as { ruleKind?: unknown }).ruleKind)}' is not supported by the completion gate.`,
           specResults,
-          requirementsSummary: { ...requirementsSummary, "verification rule": "unsupported" },
-          outstandingRequirements: [...outstandingRequirements, "verification rule: unsupported"],
+          requirementsSummary: {
+            ...requirementsSummary,
+            "verification rule": "unsupported",
+          },
+          outstandingRequirements: [
+            ...outstandingRequirements,
+            "verification rule: unsupported",
+          ],
         };
       }
     }
@@ -5602,53 +6616,87 @@ export class AgentStepController {
         verified: false,
         cleanRoomPending: true,
         rejectionCode: "CLEAN_ROOM_NOT_EVALUATED",
-        failureReason: "Independent clean-room verification has not yet been evaluated.",
+        failureReason:
+          "Independent clean-room verification has not yet been evaluated.",
         specResults,
-        requirementsSummary: { ...requirementsSummary, "clean-room verification": "not yet evaluated" },
-        outstandingRequirements: [...outstandingRequirements, "clean-room proof: NOT_EVALUATED"],
+        requirementsSummary: {
+          ...requirementsSummary,
+          "clean-room verification": "not yet evaluated",
+        },
+        outstandingRequirements: [
+          ...outstandingRequirements,
+          "clean-room proof: NOT_EVALUATED",
+        ],
       };
     }
 
     // An empty or partial result set is never success: every specification needs exactly one VERIFIED result.
-    if (specResults.length !== vSpecs.length || !specResults.every((r) => r.status === "VERIFIED")) {
+    if (
+      specResults.length !== vSpecs.length ||
+      !specResults.every((r) => r.status === "VERIFIED")
+    ) {
       return {
         verified: false,
         rejectionCode: "MISSING_EVIDENCE",
-        failureReason: "Not every required verification specification produced a VERIFIED result.",
+        failureReason:
+          "Not every required verification specification produced a VERIFIED result.",
         specResults,
         requirementsSummary,
         outstandingRequirements,
       };
     }
 
-    return { verified: true, specResults, requirementsSummary, outstandingRequirements };
+    return {
+      verified: true,
+      specResults,
+      requirementsSummary,
+      outstandingRequirements,
+    };
   }
 
   /** Maps an unverified evaluation to a stable, payload-free rejection code. */
-  private classifyCompletionRejection(evaluation: CompletionEvaluation): CompletionRejectionCode {
+  private classifyCompletionRejection(
+    evaluation: CompletionEvaluation,
+  ): CompletionRejectionCode {
     if (evaluation.rejectionCode) return evaluation.rejectionCode;
     const last = evaluation.specResults[evaluation.specResults.length - 1];
-    return last?.reasonCode === "MISSING_EVIDENCE" ? "MISSING_EVIDENCE" : "VERIFICATION_FAILED";
+    return last?.reasonCode === "MISSING_EVIDENCE"
+      ? "MISSING_EVIDENCE"
+      : "VERIFICATION_FAILED";
   }
 
   /**
    * Resolves the primary target file path for the current step from mission context
    * or current residency state.
    */
-  private resolveTargetFilePath(contextSnapshot: ContextSnapshot): string | undefined {
-    const missionObs = contextSnapshot.observations.find((o) => o.category === "MISSION_CONTEXT");
+  private resolveTargetFilePath(
+    contextSnapshot: ContextSnapshot,
+  ): string | undefined {
+    const missionObs = contextSnapshot.observations.find(
+      (o) => o.category === "MISSION_CONTEXT",
+    );
     const taskDetails = missionObs?.content?.taskDetails as any;
-    if (typeof taskDetails?.targetFile === "string" && taskDetails.targetFile.length > 0) {
+    if (
+      typeof taskDetails?.targetFile === "string" &&
+      taskDetails.targetFile.length > 0
+    ) {
       return taskDetails.targetFile;
     }
     if (typeof taskDetails?.description === "string") {
-      const match = taskDetails.description.match(/Target File:\s*([^\s\r\n,]+)/);
+      const match = taskDetails.description.match(
+        /Target File:\s*([^\s\r\n,]+)/,
+      );
       if (match?.[1]) {
         return match[1];
       }
     }
     const records = this.contextResidencyTracker.listResidencyRecords();
-    if (records.length === 1 && records[0] && records[0].isComplete && !records[0].isStale) {
+    if (
+      records.length === 1 &&
+      records[0] &&
+      records[0].isComplete &&
+      !records[0].isStale
+    ) {
       return records[0].path;
     }
     return undefined;

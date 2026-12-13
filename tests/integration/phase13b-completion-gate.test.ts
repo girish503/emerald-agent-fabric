@@ -307,6 +307,7 @@ describe("Phase 13B — Authoritative Physical Verification Completion Gate", ()
       proposalValidator,
       toolRegistry: staticToolRegistry,
       clock,
+      enableGovernedVerificationStage: false,
     });
   });
 

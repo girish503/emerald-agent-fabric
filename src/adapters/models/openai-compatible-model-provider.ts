@@ -261,7 +261,7 @@ export class OpenAICompatibleModelProvider implements ModelProviderPort {
     };
 
     if (request.generation?.maxOutputTokens !== undefined) {
-      body.max_tokens = Math.min(1024, request.generation.maxOutputTokens);
+      body.max_tokens = Math.min(4096, request.generation.maxOutputTokens);
     }
     if (request.generation?.topP !== undefined) {
       body.top_p = request.generation.topP;
@@ -477,7 +477,10 @@ export class OpenAICompatibleModelProvider implements ModelProviderPort {
         totalTokens,
       },
       durationMs,
+      costUsd: callCost,
       providerMetadata: {
+        provider: this.providerName,
+        costUsd: callCost,
         httpStatus: rawResponse.status,
         callCostUsd: callCost,
         cumulativeCostUsd: this.cumulativeEstimatedCostUsd,

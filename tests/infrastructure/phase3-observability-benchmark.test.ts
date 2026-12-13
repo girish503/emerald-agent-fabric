@@ -15,7 +15,11 @@ function quantile(sorted: readonly number[], q: number): number {
 describe("Phase 3 Observability Performance & Overhead Benchmark", () => {
   it("measures warmed interleaved multi-batch overhead, total RSS delta, and empirically bounded latency", async () => {
     const warmupOps = 50;
-    const batches = 5;
+    // 20 batches / 2,000 ops: the mean is a paired total-difference, so a small
+    // batch count lets one GC or scheduler stall dominate it (observed full-suite
+    // tails of 0.92 and 1.23 ms/op with unchanged per-op cost). More batches keep
+    // the same bound and the same measured quantity while averaging stall tails.
+    const batches = 20;
     const opsPerBatch = 100;
     const totalIterations = batches * opsPerBatch;
     const clock = new SystemClock();

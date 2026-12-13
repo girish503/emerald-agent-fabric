@@ -29,6 +29,31 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
+
+let cachedGitExecutable: string | undefined;
+function getGitExecutable(): string {
+  if (cachedGitExecutable) return cachedGitExecutable;
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:/Program Files/Git/bin/git.exe",
+          "C:/Program Files/Git/cmd/git.exe",
+          "git.exe",
+          "git",
+        ]
+      : ["git"];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore" });
+      cachedGitExecutable = candidate;
+      return candidate;
+    } catch {
+      // Fall through to the next candidate; PATH can expose a blocked git shim.
+    }
+  }
+  throw new Error("No usable git executable found");
+}
+const gitExecutable = getGitExecutable();
 import { LineAnchoredEditor } from "../../src/production/repair/line-anchored-editor.js";
 import { ProductionToolGateway } from "../../src/tools/production-tools.js";
 import { ProductionGovernanceFacade } from "../../src/governance/production-governance-facade.js";
@@ -78,7 +103,9 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
     expect(result.applied).toBe(true);
 
     const updatedContent = fs.readFileSync(filePath, "utf8");
-    expect(updatedContent).toBe(`function auth() {\n  return { approved: true };\n}\nmodule.exports = { auth };\n`);
+    expect(updatedContent).toBe(
+      `function auth() {\n  return { approved: true };\n}\nmodule.exports = { auth };\n`,
+    );
   });
 
   // 2. Preservation of all unrelated file content byte-for-byte
@@ -157,7 +184,8 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
           path: "version.js",
           searchAnchor: `const VER = "1.0.0";`,
           replacementText: `const VER = "2.0.0";`,
-          expectedDigest: "0000000000000000000000000000000000000000000000000000000000000000",
+          expectedDigest:
+            "0000000000000000000000000000000000000000000000000000000000000000",
         },
         tempDir,
       ),
@@ -216,7 +244,10 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
     );
 
     // 6d. Absolute path outside workspace
-    const outsideAbs = process.platform === "win32" ? "Z:\\outside\\secret.txt" : "/outside/secret.txt";
+    const outsideAbs =
+      process.platform === "win32"
+        ? "Z:\\outside\\secret.txt"
+        : "/outside/secret.txt";
     expect(() =>
       editor.applyEdit(
         {
@@ -233,7 +264,9 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
 
     // 6e. Valid relative path inside workspace remains accepted
     const validRel = "sub/valid.txt";
-    expect(editor.resolveSafePath(validRel, tempDir)).toBe(path.resolve(tempDir, validRel));
+    expect(editor.resolveSafePath(validRel, tempDir)).toBe(
+      path.resolve(tempDir, validRel),
+    );
 
     // 6f. Workspace root remains accepted
     expect(editor.resolveSafePath(".", tempDir)).toBe(path.resolve(tempDir));
@@ -243,7 +276,10 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
   it("7. should enforce capability fence permission for edit_file_anchor", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
     const testFence: CapabilityFence = {
@@ -307,7 +343,10 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
   it("8. should evaluate governance before any disk mutation occurs", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
     // Unregistered fence = fail closed
@@ -379,7 +418,9 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
     const filesInDir = fs.readdirSync(tempDir);
     const tempFiles = filesInDir.filter((f) => f.startsWith(".tmp."));
     expect(tempFiles.length).toBe(0);
-    expect(fs.readFileSync(filePath, "utf8")).toBe(`line1;\nline2_replaced;\nline3;\n`);
+    expect(fs.readFileSync(filePath, "utf8")).toBe(
+      `line1;\nline2_replaced;\nline3;\n`,
+    );
   });
 
   // 11. Correct original and resulting digest recording
@@ -388,9 +429,13 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
     const initialText = `const VAL = 42;\n`;
     fs.writeFileSync(filePath, initialText, "utf8");
 
-    const expectedOrig = createHash("sha256").update(initialText, "utf8").digest("hex");
+    const expectedOrig = createHash("sha256")
+      .update(initialText, "utf8")
+      .digest("hex");
     const expectedNewText = `const VAL = 100;\n`;
-    const expectedRes = createHash("sha256").update(expectedNewText, "utf8").digest("hex");
+    const expectedRes = createHash("sha256")
+      .update(expectedNewText, "utf8")
+      .digest("hex");
 
     const result = editor.applyEdit(
       {
@@ -486,8 +531,12 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
     expect(sweep1.anchoredEditObservations).toBeDefined();
     expect(sweep1.anchoredEditObservations?.length).toBe(1);
     expect(sweep1.anchoredEditObservations![0]!.path).toBe("auth.js");
-    expect(sweep1.anchoredEditObservations![0]!.originalDigest).toBe("orig-1234");
-    expect(sweep1.anchoredEditObservations![0]!.resultingDigest).toBe("new-5678");
+    expect(sweep1.anchoredEditObservations![0]!.originalDigest).toBe(
+      "orig-1234",
+    );
+    expect(sweep1.anchoredEditObservations![0]!.resultingDigest).toBe(
+      "new-5678",
+    );
 
     // Byte-for-byte replay equality
     expect(sweep1).toEqual(sweep2);
@@ -497,16 +546,32 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
   // 14. No automatic commits or pushes
   it("14. should guarantee that no git commits or pushes are executed during anchored edits", () => {
     // Initialize git repo in tempDir
-    execFileSync("git", ["init"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "test@emerald.local"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.name", "Emerald Test"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["init"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(
+      gitExecutable,
+      ["config", "user.email", "test@emerald.local"],
+      { cwd: tempDir, stdio: "ignore" },
+    );
+    execFileSync(gitExecutable, ["config", "user.name", "Emerald Test"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
 
     const file = path.join(tempDir, "tracked.js");
     fs.writeFileSync(file, `const foo = 1;\n`, "utf8");
-    execFileSync("git", ["add", "tracked.js"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "initial commit"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["add", "tracked.js"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
+    execFileSync(gitExecutable, ["commit", "-m", "initial commit"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
 
-    const headBefore = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tempDir, encoding: "utf8" }).trim();
+    const headBefore = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    }).trim();
 
     editor.applyEdit(
       {
@@ -517,10 +582,16 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
       tempDir,
     );
 
-    const headAfter = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tempDir, encoding: "utf8" }).trim();
+    const headAfter = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    }).trim();
     expect(headBefore).toBe(headAfter); // Zero git commits executed
 
-    const status = execFileSync("git", ["status", "--porcelain"], { cwd: tempDir, encoding: "utf8" });
+    const status = execFileSync(gitExecutable, ["status", "--porcelain"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    });
     expect(status).toContain("M tracked.js"); // Uncommitted working tree modification
   });
 
@@ -541,7 +612,9 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
       tempDir,
     );
 
-    expect(fs.readFileSync(userFile, "utf8")).toBe("UNTRACKED_USER_MODIFICATION");
+    expect(fs.readFileSync(userFile, "utf8")).toBe(
+      "UNTRACKED_USER_MODIFICATION",
+    );
     expect(fs.readFileSync(targetFile, "utf8")).toBe("val = 2;");
   });
 
@@ -549,7 +622,10 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
   it("16. should maintain write_file alongside edit_file_anchor for full-file replacement", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
     const fullFence: CapabilityFence = {
@@ -594,18 +670,30 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
     };
 
     // 1. write_file to create new file
-    const writeRes = await gateway.executeTool("write_file", { path: "new.js", content: "const A = 1;\n" }, ctx);
+    const writeRes = await gateway.executeTool(
+      "write_file",
+      { path: "new.js", content: "const A = 1;\n" },
+      ctx,
+    );
     expect(writeRes.success).toBe(true);
-    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe("const A = 1;\n");
+    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe(
+      "const A = 1;\n",
+    );
 
     // 2. edit_file_anchor to surgically edit
     const editRes = await gateway.executeTool(
       "edit_file_anchor",
-      { path: "new.js", searchAnchor: "const A = 1;", replacementText: "const A = 2;" },
+      {
+        path: "new.js",
+        searchAnchor: "const A = 1;",
+        replacementText: "const A = 2;",
+      },
       ctx,
     );
     expect(editRes.success).toBe(true);
-    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe("const A = 2;\n");
+    expect(fs.readFileSync(path.join(tempDir, "new.js"), "utf8")).toBe(
+      "const A = 2;\n",
+    );
   });
 
   // 17. No regression to V1.3 repair orchestration
@@ -626,17 +714,23 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
     const calibLoader = new CalibrationManifestLoader();
     const calibManifest = calibLoader.loadManifest();
     expect(calibManifest.taskCount).toBe(5);
-    expect(calibManifest.manifestHash).toBe("150cbb79005a238fe4d8712b4a7d0ced1ce9ebe031c33101990027be63236676");
+    expect(calibManifest.manifestHash).toBe(
+      "150cbb79005a238fe4d8712b4a7d0ced1ce9ebe031c33101990027be63236676",
+    );
 
     const sweLoader = new BenchmarkManifestLoader();
     const sweManifest = sweLoader.loadManifest();
     expect(sweManifest.taskCount).toBe(15);
-    expect(sweManifest.manifestHash).toBe("d61852584504ced781f6cb9ca1d10d527aba52eb697ce8488840c34bed29f4a8");
+    expect(sweManifest.manifestHash).toBe(
+      "d61852584504ced781f6cb9ca1d10d527aba52eb697ce8488840c34bed29f4a8",
+    );
   });
 
   // 20. Directory junction escaping workspace rejected for resolveSafePath and applyEdit
   it("20. should reject read and edit operations through existing directory junctions escaping workspace", () => {
-    const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-v16-ext-"));
+    const externalDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "emerald-v16-ext-"),
+    );
     try {
       const secretFile = path.join(externalDir, "secret.txt");
       fs.writeFileSync(secretFile, "SECRET_TOKEN_DO_NOT_LEAK", "utf8");
@@ -645,7 +739,9 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
       fs.symlinkSync(externalDir, linkPath, "junction");
 
       // Direct resolveSafePath must throw
-      expect(() => editor.resolveSafePath("escaping_junction/secret.txt", tempDir)).toThrow(
+      expect(() =>
+        editor.resolveSafePath("escaping_junction/secret.txt", tempDir),
+      ).toThrow(
         /Path traversal denied outside workspace.*canonical symlink escape/,
       );
 
@@ -662,7 +758,9 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
       ).toThrow(/Path traversal denied outside workspace/);
 
       // Verify external target remains unaltered
-      expect(fs.readFileSync(secretFile, "utf8")).toBe("SECRET_TOKEN_DO_NOT_LEAK");
+      expect(fs.readFileSync(secretFile, "utf8")).toBe(
+        "SECRET_TOKEN_DO_NOT_LEAK",
+      );
     } finally {
       try {
         fs.rmSync(externalDir, { recursive: true, force: true });
@@ -674,14 +772,19 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
 
   // 21. Non-existent file creation under escaping junction rejected by ProductionToolGateway
   it("21. should reject write_file creating non-existent targets through escaping junctions", async () => {
-    const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-v16-ext-"));
+    const externalDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "emerald-v16-ext-"),
+    );
     try {
       const linkPath = path.join(tempDir, "write_junction");
       fs.symlinkSync(externalDir, linkPath, "junction");
 
       const fenceEnforcer = new CapabilityFenceEnforcer();
       const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-      const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+      const governance = new ProductionGovernanceFacade(
+        fenceEnforcer,
+        crossGateway,
+      );
       const gateway = new ProductionToolGateway(governance);
 
       const writeFence: CapabilityFence = {
@@ -726,13 +829,18 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
 
       const writeRes = await gateway.executeTool(
         "write_file",
-        { path: "write_junction/nested/escaped.txt", content: "INJECTED_PAYLOAD\n" },
+        {
+          path: "write_junction/nested/escaped.txt",
+          content: "INJECTED_PAYLOAD\n",
+        },
         ctx,
       );
 
       expect(writeRes.success).toBe(false);
       expect(writeRes.error).toMatch(/Path traversal denied outside workspace/);
-      expect(fs.existsSync(path.join(externalDir, "nested", "escaped.txt"))).toBe(false);
+      expect(
+        fs.existsSync(path.join(externalDir, "nested", "escaped.txt")),
+      ).toBe(false);
       expect(fs.existsSync(path.join(externalDir, "escaped.txt"))).toBe(false);
     } finally {
       try {
@@ -769,12 +877,16 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
 
     expect(editRes.success).toBe(true);
     expect(editRes.applied).toBe(true);
-    expect(fs.readFileSync(targetFile, "utf8")).toBe("const status = 'UPDATED';\n");
+    expect(fs.readFileSync(targetFile, "utf8")).toBe(
+      "const status = 'UPDATED';\n",
+    );
   });
 
   // 23. File symlink escaping workspace rejected or platform-safely handled
   it("23. should reject file symlinks escaping workspace or safely handle platform symlink constraints", () => {
-    const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-v16-ext-"));
+    const externalDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "emerald-v16-ext-"),
+    );
     try {
       const secretFile = path.join(externalDir, "target_file.txt");
       fs.writeFileSync(secretFile, "SENSITIVE_CONTENT", "utf8");
@@ -790,7 +902,9 @@ describe("Production V1.6: Line-Anchored Editing and Patch Integrity", () => {
       }
 
       if (symlinkCreated) {
-        expect(() => editor.resolveSafePath("symlink_file.txt", tempDir)).toThrow(
+        expect(() =>
+          editor.resolveSafePath("symlink_file.txt", tempDir),
+        ).toThrow(
           /Path traversal denied outside workspace.*canonical symlink escape/,
         );
 

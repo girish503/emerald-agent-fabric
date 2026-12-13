@@ -17,7 +17,7 @@ describe("emerald router host (CLI long-running continuous dispatch)", () => {
   };
 
   const submit = (key: string, extra: string[] = []) =>
-    json(["router", "submit", "--db", db, "--key", key, "--operation", "sum", "--input", "[1,2]", ...extra]);
+      json(["router", "submit", "--db", db, "--key", key, "--operation", "sum", "--input", "[1,2]", "--verification-spec", JSON.stringify([{ specId: `vspec-${key}`, ruleKind: "EXACT_OUTPUT_MATCH", expectedValue: 3 }]), ...extra]);
 
   const runStatus = (runId: string) => {
     const store = new SqliteStateStore({ location: db });

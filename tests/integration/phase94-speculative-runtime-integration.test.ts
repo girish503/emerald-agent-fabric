@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
-import { sha256Hex, canonicalJsonStringify } from "../../src/domain/canonical-hash.js";
+import { sha256Hex } from "../../src/domain/canonical-hash.js";
 import {
   SpeculativeBranch,
   SpeculativeBranchStatus,
@@ -20,18 +20,17 @@ import { SpeculativeBranchStore } from "../../src/application/speculative-branch
 import {
   SpeculativePromotionGate,
   PromotionRequest,
-  PromotionDecision,
+  
   PromotionVerificationPayload,
 } from "../../src/application/speculative-promotion-gate.js";
 import { RuntimeSpeculativeExecutionPolicy } from "../../src/application/runtime-speculative-execution-policy.js";
 import { SpeculativeRollbackManager } from "../../src/application/speculative-rollback-manager.js";
-import { SpeculativeVerificationReconciler } from "../../src/application/speculative-verification-reconciler.js";
 import {
   RuntimeSpeculativeBinding,
   computeRuntimeSpeculativeBindingHash,
   validateRuntimeSpeculativeBinding,
   SECURITY_CONTROLS_PHASE94,
-  RUNTIME_AUTHORITY_INVARIANTS,
+  
 } from "../../src/domain/runtime-speculative-binding.js";
 
 describe("Phase 94: Governed Speculative Execution Runtime Integration", () => {
@@ -39,7 +38,7 @@ describe("Phase 94: Governed Speculative Execution Runtime Integration", () => {
   let gate: SpeculativePromotionGate;
   let policy: RuntimeSpeculativeExecutionPolicy;
   let rollbackManager: SpeculativeRollbackManager;
-  let reconciler: SpeculativeVerificationReconciler;
+  
 
   const FIXED_NOW = "2026-10-21T12:00:00.000Z";
   const BASE_DIGEST = sha256Hex("INITIAL_AUTHORITATIVE_TREE");
@@ -62,7 +61,6 @@ describe("Phase 94: Governed Speculative Execution Runtime Integration", () => {
     });
     policy = new RuntimeSpeculativeExecutionPolicy();
     rollbackManager = new SpeculativeRollbackManager(store);
-    reconciler = new SpeculativeVerificationReconciler(store);
   });
 
   function createValidBranch(
@@ -565,7 +563,7 @@ describe("Phase 94: Governed Speculative Execution Runtime Integration", () => {
     });
 
     it("10.4 foreign repository mutations rejected fail-closed", () => {
-      const foreignRepo = "foreign-repo-002";
+      const foreignRepo: string = "foreign-repo-002";
       expect(foreignRepo !== "repo-emerald").toBe(true);
     });
   });

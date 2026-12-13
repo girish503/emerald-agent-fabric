@@ -18,6 +18,8 @@ import { ExecutionProvider } from "../ports/execution-provider.port.js";
 import { DockerExecutionProvider } from "../adapters/execution/docker-execution-provider.js";
 import { GovernedAgentExecutionProvider } from "../adapters/execution/governed-agent-execution-provider.js";
 import { OllamaModelProvider } from "../adapters/models/ollama-model-provider.js";
+import { OpenAICompatibleModelProvider } from "../adapters/models/openai-compatible-model-provider.js";
+import { parseSpendCapUsd } from "../adapters/models/gateway-policy.js";
 import { NodeFsWorkspaceAdapter } from "../adapters/workspace/node-fs-workspace-adapter.js";
 import { NodeFsRepositoryImporter } from "../adapters/workspace/node-fs-repository-importer.js";
 import { GitArtifactExporter, assertGitAvailable } from "../adapters/workspace/git-artifact-exporter.js";
@@ -75,13 +77,24 @@ export interface WorkerHostOptions {
    * - "in-process": deterministic built-in operations (echo, sum, slow) via InProcessExecutionProvider (default).
    * - "fixture": 100% offline, deterministic fixture model via GovernedAgentExecutionProvider.
    * - "ollama": live local open-weight model execution via OllamaModelProvider.
+   * - "openai-compatible": opt-in external/self-hosted OpenAI-compatible endpoint via OpenAICompatibleModelProvider.
    */
-  readonly modelProvider?: "in-process" | "fixture" | "ollama";
-  /** Local model identifier (e.g. "llama3.2" for ollama, or custom fixture name). */
+  readonly modelProvider?: "in-process" | "fixture" | "ollama" | "openai-compatible";
+  /** Local or remote model identifier (e.g. "qwen2.5-coder:1.5b" for ollama, or custom model name). */
   readonly model?: string;
   /** Custom Ollama base URL (defaults to http://127.0.0.1:11434). */
   readonly ollamaBaseUrl?: string;
-  /** Inference timeout limit in ms for the model provider (defaults to 120000 ms for ollama). */
+  /** Custom OpenAI-compatible base URL (defaults to EMERALD_MODEL_BASE_URL / OPENAI_BASE_URL). */
+  readonly modelBaseUrl?: string;
+  /** Optional API key for openai-compatible provider (defaults to EMERALD_API_KEY / OPENAI_API_KEY). */
+  readonly modelApiKey?: string;
+  /** Optional logical provider label for openai-compatible telemetry (defaults to EMERALD_MODEL_PROVIDER). */
+  readonly modelProviderName?: string;
+  /** Explicit spend cap in USD for openai-compatible provider (defaults to EMERALD_SPEND_CAP_USD; 0 fails closed). */
+  readonly spendCapUsd?: number;
+  /** Optional explicit model allowlist for openai-compatible provider. */
+  readonly allowedModels?: readonly string[];
+  /** Inference timeout limit in ms for the model provider (defaults to 120000 ms for live providers). */
   readonly modelTimeoutMs?: number;
   /** Optional Ollama keep_alive duration (defaults to "10m"). */
   readonly ollamaKeepAlive?: string | number;
@@ -325,10 +338,10 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
   }
   if (
     options.modelProvider !== undefined &&
-    !["in-process", "fixture", "ollama"].includes(options.modelProvider)
+    !["in-process", "fixture", "ollama", "openai-compatible"].includes(options.modelProvider)
   ) {
     throw new WorkerHostConfigError(
-      `Unsupported model provider: '${options.modelProvider}'. Supported: in-process, fixture, ollama`
+      `Unsupported model provider: '${options.modelProvider}'. Supported: in-process, fixture, ollama, openai-compatible`
     );
   }
   if (
@@ -385,39 +398,100 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
       );
     }
     const requestedModel = options.model;
-    const router = new GovernedModelRouterService();
-    if (!router.getModelProfile(requestedModel)) {
-      throw new WorkerHostConfigError(
-        `Model '${requestedModel}' is not in the approved open-weight model registry; refusing to start`
-      );
-    }
-    let inventory: readonly { readonly name: string; readonly digest: string }[];
-    try {
-      inventory = await (options.modelInventoryProvider
-        ? options.modelInventoryProvider()
-        : fetchOllamaModelInventory(options.ollamaBaseUrl ?? process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434"));
-    } catch (err: unknown) {
-      throw new WorkerHostConfigError(
-        `Cannot confirm that model '${requestedModel}' is installed: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
-    const readiness = router.applyInstalledInventory(inventory).find((r) => r.modelId === requestedModel);
-    if (!readiness?.installed) {
-      throw new WorkerHostConfigError(
-        `Model '${requestedModel}' is registered but not installed in the local provider; refusing to start`
-      );
-    }
-    if (!readiness.digestMatches) {
-      throw new WorkerHostConfigError(
-        `Installed digest of model '${requestedModel}' does not match the approved registry digest; refusing to start`
-      );
-    }
-    approvedModelDigest = router.getModelProfile(requestedModel)!.modelDigest;
-    log(stamp("worker.model.approved", { model: requestedModel, modelDigest: approvedModelDigest }));
+            const router = new GovernedModelRouterService();
+            const profile = router.getModelProfile(requestedModel);
+            if (!profile) {
+              throw new WorkerHostConfigError(
+                `Model '${requestedModel}' is not in the approved open-weight model registry; refusing to start`,
+              );
+            }
+            let inventory: readonly { readonly name: string; readonly digest: string }[];
+            try {
+              inventory = await (options.modelInventoryProvider
+                ? options.modelInventoryProvider()
+                : fetchOllamaModelInventory(options.ollamaBaseUrl ?? process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434"));
+            } catch (err: unknown) {
+              // An unreachable inventory must fail closed: we cannot prove the model is approved/installed.
+              throw new WorkerHostConfigError(
+                `Cannot confirm that model '${requestedModel}' is installed: model inventory is unavailable (${err instanceof Error ? err.message : String(err)})`,
+              );
+            }
+            const readiness = router.applyInstalledInventory(inventory).find((r) => r.modelId === requestedModel);
+            const installed = inventory.some((m) => m.name === requestedModel);
+            if (!installed) {
+              throw new WorkerHostConfigError(
+                `Model '${requestedModel}' is registered but not installed; refusing to start`,
+              );
+            }
+            if (!readiness?.installed || !readiness.digestMatches) {
+              throw new WorkerHostConfigError(
+                `Installed digest of model '${requestedModel}' does not match the approved registry digest; refusing to start`,
+              );
+            }
+            approvedModelDigest = router.getModelProfile(requestedModel)!.modelDigest;
+            log(stamp("worker.model.approved", { model: requestedModel, modelDigest: approvedModelDigest }));
   } else if (options.modelProvider === "ollama" && options.agentBrain) {
     // Auditable: an injected brain has no verifiable model identity. Role-bearing and model-assigned
     // tasks are refused by the assignment guard below.
     log(stamp("worker.model.gate_skipped", { reason: "agentBrain injected; no model identity verified" }));
+  }
+
+  let resolvedOpenAiCompatModel: string | undefined;
+  let resolvedOpenAiCompatBaseUrl: string | undefined;
+  let resolvedOpenAiCompatApiKey: string | undefined;
+  let resolvedOpenAiCompatSpendCap: number | undefined;
+  if (options.modelProvider === "openai-compatible" && !options.agentBrain) {
+    resolvedOpenAiCompatModel = (options.model ?? process.env.EMERALD_MODEL_NAME)?.trim();
+    if (!resolvedOpenAiCompatModel) {
+      throw new WorkerHostConfigError(
+        "WorkerHost requires an explicit model for openai-compatible provider (options.model or EMERALD_MODEL_NAME)"
+      );
+    }
+    resolvedOpenAiCompatBaseUrl = (
+      options.modelBaseUrl ??
+      process.env.EMERALD_MODEL_BASE_URL ??
+      process.env.OPENAI_BASE_URL ??
+      ""
+    )
+      .trim()
+      .replace(/\/+$/, "");
+    if (!resolvedOpenAiCompatBaseUrl) {
+      throw new WorkerHostConfigError(
+        "WorkerHost requires an explicit base URL for openai-compatible provider (--model-base-url, EMERALD_MODEL_BASE_URL, or OPENAI_BASE_URL)"
+      );
+    }
+    resolvedOpenAiCompatApiKey =
+      options.modelApiKey ?? process.env.EMERALD_API_KEY ?? process.env.OPENAI_API_KEY;
+    if (!resolvedOpenAiCompatApiKey || resolvedOpenAiCompatApiKey.trim().length === 0) {
+      throw new WorkerHostConfigError(
+        "WorkerHost requires an API key for openai-compatible provider (EMERALD_API_KEY or OPENAI_API_KEY)"
+      );
+    }
+    try {
+      resolvedOpenAiCompatSpendCap = parseSpendCapUsd(
+        options.spendCapUsd,
+        process.env.EMERALD_SPEND_CAP_USD,
+        0,
+        "openai-compatible"
+      );
+    } catch (err: unknown) {
+      throw new WorkerHostConfigError(err instanceof Error ? err.message : String(err));
+    }
+    if (resolvedOpenAiCompatSpendCap <= 0) {
+      throw new WorkerHostConfigError(
+        "WorkerHost requires a positive spend cap (> 0) for openai-compatible provider (--spend-cap-usd or EMERALD_SPEND_CAP_USD)"
+      );
+    }
+    log(
+      stamp("worker.model.configured", {
+        modelProvider: "openai-compatible",
+        model: resolvedOpenAiCompatModel,
+        baseUrl: resolvedOpenAiCompatBaseUrl,
+        spendCapUsd: resolvedOpenAiCompatSpendCap,
+      })
+    );
+  } else if (options.modelProvider === "openai-compatible" && options.agentBrain) {
+    log(stamp("worker.model.gate_skipped", { reason: "agentBrain injected; openai-compatible provider bypassed" }));
   }
 
   const store = new SqliteStateStore({ location: options.dbPath });
@@ -436,7 +510,11 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
     let runtime: WorkerRuntime;
 
     try {
-      if (options.modelProvider === "fixture" || options.modelProvider === "ollama") {
+      if (
+        options.modelProvider === "fixture" ||
+        options.modelProvider === "ollama" ||
+        options.modelProvider === "openai-compatible"
+      ) {
         let brain: AgentBrainPort;
         if (options.agentBrain) {
           brain = options.agentBrain;
@@ -452,6 +530,26 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
           brain = new LiveAgentBrain({
             modelProvider: ollama,
             model: options.model ?? "deterministic",
+            timeoutMs: options.modelTimeoutMs ?? 120000,
+            enableDynamicToolFiltering: true,
+            clock,
+          });
+        } else if (options.modelProvider === "openai-compatible") {
+          const openaiCompat = new OpenAICompatibleModelProvider({
+            ...(options.modelProviderName ? { providerName: options.modelProviderName } : {}),
+            baseURL: resolvedOpenAiCompatBaseUrl,
+            apiKey: resolvedOpenAiCompatApiKey,
+            defaultModel: resolvedOpenAiCompatModel,
+            allowedModels:
+              options.allowedModels ??
+              (resolvedOpenAiCompatModel ? [resolvedOpenAiCompatModel] : undefined),
+            timeoutMs: options.modelTimeoutMs ?? 120000,
+            spendCapUsd: resolvedOpenAiCompatSpendCap,
+            ...(options.telemetry ? { telemetry: options.telemetry } : {}),
+          });
+          brain = new LiveAgentBrain({
+            modelProvider: openaiCompat,
+            model: resolvedOpenAiCompatModel!,
             timeoutMs: options.modelTimeoutMs ?? 120000,
             enableDynamicToolFiltering: true,
             clock,
@@ -483,11 +581,14 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
           clock,
         });
 
+        const isLiveProvider =
+          options.modelProvider === "ollama" || options.modelProvider === "openai-compatible";
+
         const physicalExecutionProvider =
           options.physicalExecutionProvider ??
           (options.physicalProvider === "none"
             ? undefined
-            : options.physicalProvider === "docker" || options.modelProvider === "ollama"
+            : options.physicalProvider === "docker" || isLiveProvider
               ? new DockerExecutionProvider()
               : undefined);
 
@@ -518,7 +619,7 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
           agentBrain: brain,
           clock,
           enableGovernedVerificationStage: true,
-          enableDynamicToolFiltering: options.modelProvider === "ollama",
+          enableDynamicToolFiltering: isLiveProvider,
           allowUnverifiedCompletion: options.allowUnverifiedCompletion === true,
           boundedRepairLoop: repairController,
           ...(runtime.memoryService ? { scopedMemory: runtime.memoryService } : {}),
@@ -558,8 +659,11 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
         workspaceRoot: options.workspaceRoot ?? null,
         modelProvider: options.modelProvider ?? "in-process",
         allowUnverifiedCompletion: options.allowUnverifiedCompletion === true,
-        model: options.model ?? null,
-        executionMode: options.modelProvider === "ollama" ? "live" : "fixture",
+        model: options.model ?? resolvedOpenAiCompatModel ?? null,
+        executionMode:
+          options.modelProvider === "ollama" || options.modelProvider === "openai-compatible"
+            ? "live"
+            : "fixture",
       })
     );
     let runsProcessed = 0;
@@ -588,7 +692,10 @@ export async function runWorkerHost(options: WorkerHostOptions): Promise<WorkerH
           workerId,
           runId: result.runId,
           status: result.status,
-          executionMode: options.modelProvider === "ollama" ? "live" : "fixture",
+          executionMode:
+            options.modelProvider === "ollama" || options.modelProvider === "openai-compatible"
+              ? "live"
+              : "fixture",
         }));
         if (options.maxRuns !== undefined && runsProcessed >= options.maxRuns) break;
       }

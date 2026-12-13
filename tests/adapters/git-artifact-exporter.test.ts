@@ -21,6 +21,7 @@ import {
   type ArtifactManifest,
 } from "../../src/adapters/workspace/git-artifact-exporter.js";
 import { ArtifactExportError } from "../../src/ports/artifact-exporter.port.js";
+import { resolveGitPath } from "../../src/adapters/workspace/git-artifact-exporter.js";
 
 function digestTree(root: string, skip: (name: string) => boolean = () => false): string {
   const hash = crypto.createHash("sha256");
@@ -120,8 +121,8 @@ describe("Milestone 3.1A — GitArtifactExporter", () => {
 
     // A neutral git configuration, so a developer's global core.autocrlf cannot rewrite line endings.
     execFileSync(
-      "git",
-      ["-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", path.join(artifactDir(), "patch.diff")],
+          resolveGitPath(),
+          ["-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", path.join(artifactDir(), "patch.diff")],
       {
         cwd: replay,
         env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },

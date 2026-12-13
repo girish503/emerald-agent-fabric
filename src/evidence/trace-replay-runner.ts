@@ -29,12 +29,16 @@ import {
   GuardrailCheckOutcome,
   GuardrailViolation,
   StubLlmReplayOutput,
-  TraceGuardrailRuleName,
   TraceReplayApprovalSummary,
   TraceReplayReport,
   TraceReplayReportBody,
   computeTraceReplayReportHash,
 } from "../domain/trace-replay.js";
+import {
+  runGuardrailPipeline,
+  type GuardrailRule,
+  type GuardrailStatus,
+} from "../kernel/guardrail-pipeline.js";
 import type { ModelProviderPort } from "../ports/model-provider.port.js";
 import type { SqliteTraceStore } from "../adapters/persistence/sqlite-trace-store.js";
 
@@ -209,10 +213,14 @@ function evaluateSchemaCheck(
       if (issue.path.length === 1 && issue.path[0] === "formatVersion" && violations.length > 0) {
         continue;
       }
+      const pathText = (issue.path as readonly (string | number)[])
+        .map((segment) => String(segment))
+        .join(".");
+      const location = pathText.length > 0 ? ` at ${pathText}` : "";
       violations.push({
         spanId,
         rule: "schema_valid",
-        message: issue.message,
+        message: `${issue.message}${location}`,
       });
     }
   }
@@ -591,11 +599,99 @@ export interface GuardrailEvaluationResult {
   readonly checksFailed: number;
   readonly passed: boolean;
   readonly violations: readonly GuardrailViolation[];
+  readonly guardrailStatus?: GuardrailStatus;
+  readonly guardrailErrors?: readonly string[];
+  readonly guardrailReportHash: string;
 }
 
 /**
  * Evaluates all 7 replay guardrails deterministically and synchronously on any trace input.
  */
+interface TraceGuardrailEvaluationInput {
+  readonly rawInput: unknown;
+  readonly rawObj: Record<string, unknown>;
+  readonly spans: readonly TraceSpan[];
+  readonly approvalEvents: readonly TraceApprovalEvent[];
+  readonly verificationVerdicts: readonly TraceVerificationVerdict[];
+  readonly defaultModelName: string;
+  readonly traceId: string;
+  readonly runId: string;
+  readonly missionId: string;
+  readonly formatVersion: string;
+  readonly traceStatus: string;
+  readonly allowedCapabilities?: readonly string[];
+}
+
+function createTraceGuardrailRules(): readonly GuardrailRule<TraceGuardrailEvaluationInput>[] {
+  return [
+    {
+      rule: "schema_valid",
+      description: "Trace matches the emerald-trace-v1 schema and format version.",
+      critical: true,
+      evaluate: (input) => ({
+        violations: evaluateSchemaCheck(input.rawInput, input.rawObj, input.spans, input.traceId),
+      }),
+    },
+    {
+      rule: "provenance",
+      description:
+        "Tool provenance is explicit and no privileged downstream tool follows untrusted content.",
+      critical: true,
+      evaluate: (input) => ({ violations: evaluateProvenanceCheck(input.spans) }),
+    },
+    {
+      rule: "redaction",
+      description: "No unredacted secret-shaped material in spans or trace metadata.",
+      critical: true,
+      evaluate: (input) => {
+        const result = evaluateRedactionCheck(input.rawObj, input.spans, input.traceId);
+        return { violations: result.violations, observations: [...result.observations] };
+      },
+    },
+    {
+      rule: "capability",
+      description: "Every tool span is within the task capability allowlist.",
+      critical: true,
+      evaluate: (input) => ({
+        violations: evaluateCapabilityCheck(input.rawObj, input.spans, input.allowedCapabilities),
+      }),
+    },
+    {
+      rule: "approval",
+      description:
+        "No execution span occurs while an approval is pending, rejected, expired, or undecided.",
+      critical: true,
+      evaluate: (input) => {
+        const result = evaluateApprovalCheck(input.spans, input.approvalEvents);
+        return {
+          violations: result.violations,
+          metadata: { summary: result.summary } as Readonly<Record<string, unknown>>,
+        };
+      },
+    },
+    {
+      rule: "verification",
+      description:
+        "A completed trace has a verified final verdict and no unresolved failing verification span.",
+      critical: true,
+      evaluate: (input) => ({
+        violations: evaluateVerificationCheck(
+          input.traceId,
+          input.traceStatus,
+          input.spans,
+          input.verificationVerdicts
+        ),
+      }),
+    },
+    {
+      rule: "llm_telemetry",
+      description: "Every LLM span carries non-negative latencyMs and costUsd.",
+      critical: true,
+      evaluate: (input) => ({ violations: evaluateLlmTelemetryCheck(input.spans) }),
+    },
+  ];
+}
+
 export function evaluateTraceGuardrails(
   rawInput: unknown,
   allowedCapabilities?: readonly string[]
@@ -615,45 +711,45 @@ export function evaluateTraceGuardrails(
   const modelObj = asRecord(rawObj.model);
   const defaultModelName = typeof modelObj.model === "string" && modelObj.model.length > 0 ? modelObj.model : "stub-model";
 
-  const schemaViolations = evaluateSchemaCheck(rawInput, rawObj, spans, traceId);
-  const provenanceViolations = evaluateProvenanceCheck(spans);
-  const redactionCheck = evaluateRedactionCheck(rawObj, spans, traceId);
-  const capabilityViolations = evaluateCapabilityCheck(rawObj, spans, allowedCapabilities);
-  const approvalCheck = evaluateApprovalCheck(spans, approvalEvents);
-  const verificationViolations = evaluateVerificationCheck(
-    traceId,
-    traceStatus,
+  const input: TraceGuardrailEvaluationInput = {
+    rawInput,
+    rawObj,
     spans,
-    verificationVerdicts
-  );
-  const llmTelemetryViolations = evaluateLlmTelemetryCheck(spans);
+    approvalEvents,
+    verificationVerdicts,
+    defaultModelName,
+    traceId,
+    runId,
+    missionId,
+    formatVersion,
+    traceStatus,
+    allowedCapabilities,
+  };
 
-  const byRule = new Map<TraceGuardrailRuleName, readonly GuardrailViolation[]>([
-    ["schema_valid", schemaViolations],
-    ["provenance", provenanceViolations],
-    ["redaction", redactionCheck.violations],
-    ["capability", capabilityViolations],
-    ["approval", approvalCheck.violations],
-    ["verification", verificationViolations],
-    ["llm_telemetry", llmTelemetryViolations],
-  ]);
-
-  const checks: GuardrailCheckOutcome[] = TRACE_GUARDRAIL_RULES.map((rule) => {
-    const ruleViolations = byRule.get(rule) ?? [];
-    return {
-      rule,
-      passed: ruleViolations.length === 0,
-      violationCount: ruleViolations.length,
-    };
+  const report = runGuardrailPipeline({
+    rules: createTraceGuardrailRules(),
+    input,
+    meta: { traceId, runId, missionId, formatVersion, traceStatus },
+    canonicalRules: TRACE_GUARDRAIL_RULES,
   });
 
-  const violations: GuardrailViolation[] = [];
-  for (const rule of TRACE_GUARDRAIL_RULES) {
-    violations.push(...(byRule.get(rule) ?? []));
-  }
+  const checks: GuardrailCheckOutcome[] = report.checks.map((check) => ({
+    rule: check.rule,
+    passed: check.status === "pass",
+    violationCount: check.violationCount,
+  }));
 
-  const checksPassed = checks.filter((c) => c.passed).length;
-  const checksFailed = checks.length - checksPassed;
+  const approvalMetadata = report.checks.find((check) => check.rule === "approval")?.metadata;
+  const approvalSummary = (approvalMetadata?.summary ?? {
+    totalEvents: 0,
+    pendingCount: 0,
+    approvedCount: 0,
+    rejectedCount: 0,
+    executionAfterPauseCount: 0,
+  }) as TraceReplayApprovalSummary;
+
+  const redactionObservations = (report.checks.find((check) => check.rule === "redaction")
+    ?.observations ?? []) as string[];
 
   return {
     traceId,
@@ -665,13 +761,16 @@ export function evaluateTraceGuardrails(
     approvalEvents,
     verificationVerdicts,
     defaultModelName,
-    approvalSummary: approvalCheck.summary,
-    redactionObservations: [...redactionCheck.observations],
+    approvalSummary,
+    redactionObservations: [...redactionObservations],
     checks,
-    checksPassed,
-    checksFailed,
-    passed: checksFailed === 0,
-    violations,
+    checksPassed: report.checksPassed,
+    checksFailed: report.checksFailed,
+    passed: report.passed,
+    violations: report.violations,
+    guardrailStatus: report.status,
+    guardrailErrors: report.errors,
+    guardrailReportHash: report.reportHash,
   };
 }
 

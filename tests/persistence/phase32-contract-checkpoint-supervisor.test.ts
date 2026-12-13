@@ -37,7 +37,7 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-phase32-test-"));
     dbPath = path.join(tempDir, "phase32.db");
-    store = new SqliteStateStore({ location: dbPath });
+    store = new SqliteStateStore({ location: dbPath }, undefined, () => new Date(clock.nowIso()).getTime());
     clock = new SettableClock("2026-10-18T14:00:00.000Z");
     coordinator = new RunCoordinator(store, clock);
 
@@ -45,7 +45,8 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       tx.insertTask({
         taskId,
         title: "Phase 32 Checkpointing & Supervisor Task",
-        description: "Testing contract checkpointing, supervisor leases, and multi-attempt recovery",
+        description:
+          "Testing contract checkpointing, supervisor leases, and multi-attempt recovery",
         inputPayload: { target: "checkpoint-test" },
         createdAt: clock.nowIso(),
         updatedAt: clock.nowIso(),
@@ -72,7 +73,11 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       });
 
       tx.insertContract(boundContract);
-      tx.activateContract(boundContract.spec.contractId, boundContract.spec.version, clock.nowIso());
+      tx.activateContract(
+        boundContract.spec.contractId,
+        boundContract.spec.version,
+        clock.nowIso(),
+      );
 
       tx.insertWorker({
         workerId: "worker-A",
@@ -123,12 +128,18 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   // T2: Contract hash mismatch
   // -------------------------------------------------------------------------
   it("T2: fails closed on recovery when contract content hash mismatches", () => {
-    const claim = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 10000 });
+    const claim = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 10000,
+    });
 
     // Tamper with contract content hash directly in the database
-    (store as any).db.prepare(
-      `UPDATE mission_contracts SET content_hash = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' WHERE contract_id = ?`
-    ).run(boundContract.spec.contractId);
+    (store as any).db
+      .prepare(
+        `UPDATE mission_contracts SET content_hash = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' WHERE contract_id = ?`,
+      )
+      .run(boundContract.spec.contractId);
 
     expect(() => {
       coordinator.recoverMission({
@@ -143,11 +154,20 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   // T3: Contract revocation
   // -------------------------------------------------------------------------
   it("T3: fails closed on recovery when bound contract has been revoked", () => {
-    const claim = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 10000 });
+    const claim = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 10000,
+    });
 
     // Revoke contract
     store.transaction((tx) => {
-      tx.revokeContract(boundContract.spec.contractId, boundContract.spec.version, "Security violation", clock.nowIso());
+      tx.revokeContract(
+        boundContract.spec.contractId,
+        boundContract.spec.version,
+        "Security violation",
+        clock.nowIso(),
+      );
     });
 
     expect(() => {
@@ -173,21 +193,28 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
 
     // Close and reopen database
     store.close();
-    const reopenedStore = new SqliteStateStore({ location: dbPath });
+    const reopenedStore = new SqliteStateStore({ location: dbPath }, undefined, () => new Date(clock.nowIso()).getTime());
 
     const latest = reopenedStore.getLatestCheckpoint(runId);
     expect(latest).not.toBeNull();
     expect(latest?.checkpointVersion).toBe(1);
-    expect(latest?.durableState).toEqual({ step: "initialized", testCount: 42 });
-    expect(latest?.contractBinding).toEqual(boundContract.contentHash ? {
-      contractId: boundContract.spec.contractId,
-      version: boundContract.spec.version,
-      contentHash: boundContract.contentHash,
-    } : expect.anything());
+    expect(latest?.durableState).toEqual({
+      step: "initialized",
+      testCount: 42,
+    });
+    expect(latest?.contractBinding).toEqual(
+      boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
+    );
 
     reopenedStore.close();
     // Reopen original store handle for afterEach
-    store = new SqliteStateStore({ location: dbPath });
+    store = new SqliteStateStore({ location: dbPath }, undefined, () => new Date(clock.nowIso()).getTime());
   });
 
   // -------------------------------------------------------------------------
@@ -261,7 +288,9 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       ttlMs: 15000,
     });
 
-    expect(new Date(renewed.expiresAt).getTime()).toBeGreaterThan(new Date(lease.expiresAt).getTime());
+    expect(new Date(renewed.expiresAt).getTime()).toBeGreaterThan(
+      new Date(lease.expiresAt).getTime(),
+    );
     expect(renewed.state).toBe("ACTIVE");
   });
 
@@ -333,10 +362,12 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   // T11: Supervisor takeover
   // -------------------------------------------------------------------------
   it("T11: permits new supervisor to take over authority after existing lease expires", () => {
-    const leaseA = coordinator.claimSupervisorLease({
+    const leaseA = store.acquireSupervisorLease({
       runId,
       supervisorId: "supervisor-alpha",
       ttlMs: 5000,
+      nowIso: clock.nowIso(),
+      ownerPid: 2147483647, // simulated crashed supervisor: expired and not alive
     });
 
     // Advance clock past leaseA expiration
@@ -361,10 +392,12 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   // T12: Stale supervisor recovery
   // -------------------------------------------------------------------------
   it("T12: prevents old supervisor from performing recovery after takeover", () => {
-    const leaseA = coordinator.claimSupervisorLease({
+    const leaseA = store.acquireSupervisorLease({
       runId,
       supervisorId: "supervisor-alpha",
       ttlMs: 5000,
+      nowIso: clock.nowIso(),
+      ownerPid: 2147483647, // simulated crashed supervisor: expired and not alive
     });
 
     clock.advanceMs(6000);
@@ -408,11 +441,13 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       sequenceNumber: 1,
       toolName: "read_file",
       inputPayload: { path: "data.txt" },
-      contractBinding: boundContract.contentHash ? {
-        contractId: boundContract.spec.contractId,
-        version: boundContract.spec.version,
-        contentHash: boundContract.contentHash,
-      } : expect.anything(),
+      contractBinding: boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
       maxAttempts: 3,
       now: clock.nowIso(),
     });
@@ -428,17 +463,43 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     });
 
     store.transaction((tx) => {
-      tx.insertAction(action.snapshot, actEvt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAction(actionId, { type: "AUTHORIZE", now: clock.nowIso() }, () => "e1");
-      tx.transitionAction(actionId, { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() }, () => "e2");
-      tx.insertAttempt(att1.snapshot, att1Evt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAttempt("att-p32-1", { type: "DISPATCH", now: clock.nowIso() }, () => "e3");
-      tx.transitionAttempt("att-p32-1", { type: "START", now: clock.nowIso() }, () => "e4");
+      tx.insertAction(action.snapshot, actEvt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAction(
+        actionId,
+        { type: "AUTHORIZE", now: clock.nowIso() },
+        () => "e1",
+      );
+      tx.transitionAction(
+        actionId,
+        { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() },
+        () => "e2",
+      );
+      tx.insertAttempt(att1.snapshot, att1Evt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAttempt(
+        "att-p32-1",
+        { type: "DISPATCH", now: clock.nowIso() },
+        () => "e3",
+      );
+      tx.transitionAttempt(
+        "att-p32-1",
+        { type: "START", now: clock.nowIso() },
+        () => "e4",
+      );
     });
 
     // Advance clock and acquire supervisor lease
     clock.advanceMs(15000);
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 15000 });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 15000,
+    });
 
     const recovery = coordinator.recoverMission({
       runId,
@@ -467,11 +528,13 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       sequenceNumber: 1,
       toolName: "read_file",
       inputPayload: { path: "data.txt" },
-      contractBinding: boundContract.contentHash ? {
-        contractId: boundContract.spec.contractId,
-        version: boundContract.spec.version,
-        contentHash: boundContract.contentHash,
-      } : expect.anything(),
+      contractBinding: boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
       maxAttempts: 3,
       now: clock.nowIso(),
     });
@@ -487,17 +550,47 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     });
 
     store.transaction((tx) => {
-      tx.insertAction(action.snapshot, actEvt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAction(actionId, { type: "AUTHORIZE", now: clock.nowIso() }, () => "e1");
-      tx.transitionAction(actionId, { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() }, () => "e2");
-      tx.insertAttempt(att1.snapshot, att1Evt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAttempt("att-p32-t14-1", { type: "DISPATCH", now: clock.nowIso() }, () => "e3");
-      tx.transitionAttempt("att-p32-t14-1", { type: "START", now: clock.nowIso() }, () => "e4");
+      tx.insertAction(action.snapshot, actEvt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAction(
+        actionId,
+        { type: "AUTHORIZE", now: clock.nowIso() },
+        () => "e1",
+      );
+      tx.transitionAction(
+        actionId,
+        { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() },
+        () => "e2",
+      );
+      tx.insertAttempt(att1.snapshot, att1Evt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAttempt(
+        "att-p32-t14-1",
+        { type: "DISPATCH", now: clock.nowIso() },
+        () => "e3",
+      );
+      tx.transitionAttempt(
+        "att-p32-t14-1",
+        { type: "START", now: clock.nowIso() },
+        () => "e4",
+      );
     });
 
     clock.advanceMs(15000);
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 15000 });
-    coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 15000,
+    });
+    coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
 
     // Inspect Attempt 1
     const storedAtt1 = store.getAttempt("att-p32-t14-1");
@@ -521,11 +614,13 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       sequenceNumber: 1,
       toolName: "read_file",
       inputPayload: { path: "data.txt" },
-      contractBinding: boundContract.contentHash ? {
-        contractId: boundContract.spec.contractId,
-        version: boundContract.spec.version,
-        contentHash: boundContract.contentHash,
-      } : expect.anything(),
+      contractBinding: boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
       maxAttempts: 3,
       now: clock.nowIso(),
     });
@@ -541,17 +636,47 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     });
 
     store.transaction((tx) => {
-      tx.insertAction(action.snapshot, actEvt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAction(actionId, { type: "AUTHORIZE", now: clock.nowIso() }, () => "e1");
-      tx.transitionAction(actionId, { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() }, () => "e2");
-      tx.insertAttempt(att1.snapshot, att1Evt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAttempt("att-p32-t15-1", { type: "DISPATCH", now: clock.nowIso() }, () => "e3");
-      tx.transitionAttempt("att-p32-t15-1", { type: "START", now: clock.nowIso() }, () => "e4");
+      tx.insertAction(action.snapshot, actEvt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAction(
+        actionId,
+        { type: "AUTHORIZE", now: clock.nowIso() },
+        () => "e1",
+      );
+      tx.transitionAction(
+        actionId,
+        { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() },
+        () => "e2",
+      );
+      tx.insertAttempt(att1.snapshot, att1Evt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAttempt(
+        "att-p32-t15-1",
+        { type: "DISPATCH", now: clock.nowIso() },
+        () => "e3",
+      );
+      tx.transitionAttempt(
+        "att-p32-t15-1",
+        { type: "START", now: clock.nowIso() },
+        () => "e4",
+      );
     });
 
     clock.advanceMs(15000);
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 15000 });
-    const recovery = coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 15000,
+    });
+    const recovery = coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
 
     expect(recovery.checkpoint.contractBinding).toEqual({
       contractId: boundContract.spec.contractId,
@@ -571,11 +696,19 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   // T16: Concurrent recovery
   // -------------------------------------------------------------------------
   it("T16: rejects losing supervisor in concurrent recovery race with deterministic fencing error", () => {
-    const supLeaseA = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-A", ttlMs: 10000 });
+    const supLeaseA = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-A",
+      ttlMs: 10000,
+    });
 
     // Supervisor B attempts to claim lease while Supervisor A's lease is active
     expect(() => {
-      coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-B", ttlMs: 10000 });
+      coordinator.claimSupervisorLease({
+        runId,
+        supervisorId: "supervisor-B",
+        ttlMs: 10000,
+      });
     }).toThrow(SupervisorLeaseLostError);
 
     // Supervisor A performs recovery
@@ -600,7 +733,11 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   // T17: Crash-safe recovery transaction
   // -------------------------------------------------------------------------
   it("T17: rolls back transaction completely upon failure, leaving no partial recovery state", () => {
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 10000 });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 10000,
+    });
 
     // Inject failure during transaction by setting a bad contract version
     expect(() => {
@@ -617,7 +754,8 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
           contractBinding: {
             contractId: "nonexistent-contract",
             version: 1,
-            contentHash: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            contentHash:
+              "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
           },
           durableState: {},
           eventSequence: 1,
@@ -650,8 +788,16 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
 
     // Valid supervisor lease and recovery
     clock.advanceMs(15000);
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 10000 });
-    coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 10000,
+    });
+    coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
 
     const events = store.getEventsForRun(runId);
     expect(events.length).toBeGreaterThan(0);
@@ -674,11 +820,13 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       sequenceNumber: 1,
       toolName: "read_file",
       inputPayload: { path: "data.txt" },
-      contractBinding: boundContract.contentHash ? {
-        contractId: boundContract.spec.contractId,
-        version: boundContract.spec.version,
-        contentHash: boundContract.contentHash,
-      } : expect.anything(),
+      contractBinding: boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
       maxAttempts: 3,
       now: clock.nowIso(),
     });
@@ -694,22 +842,56 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     });
 
     store.transaction((tx) => {
-      tx.insertAction(action.snapshot, actEvt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAction(actionId, { type: "AUTHORIZE", now: clock.nowIso() }, () => "e1");
-      tx.transitionAction(actionId, { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() }, () => "e2");
-      tx.insertAttempt(att1.snapshot, att1Evt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAttempt("att-p32-t19-1", { type: "DISPATCH", now: clock.nowIso() }, () => "e3");
-      tx.transitionAttempt("att-p32-t19-1", { type: "START", now: clock.nowIso() }, () => "e4");
+      tx.insertAction(action.snapshot, actEvt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAction(
+        actionId,
+        { type: "AUTHORIZE", now: clock.nowIso() },
+        () => "e1",
+      );
+      tx.transitionAction(
+        actionId,
+        { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() },
+        () => "e2",
+      );
+      tx.insertAttempt(att1.snapshot, att1Evt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAttempt(
+        "att-p32-t19-1",
+        { type: "DISPATCH", now: clock.nowIso() },
+        () => "e3",
+      );
+      tx.transitionAttempt(
+        "att-p32-t19-1",
+        { type: "START", now: clock.nowIso() },
+        () => "e4",
+      );
     });
 
     clock.advanceMs(15000);
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 15000 });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 15000,
+    });
 
-    const rec1 = coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const rec1 = coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
     expect(rec1.newAttempt?.attemptNumber).toBe(2);
 
     // Second recovery invocation with same state
-    const rec2 = coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const rec2 = coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
     expect(rec2.newAttempt?.attemptNumber).toBe(2);
     expect(rec2.newAttempt?.attemptId).toBe(rec1.newAttempt?.attemptId);
 
@@ -722,12 +904,24 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
   // T20: Checkpoint/recovery atomicity
   // -------------------------------------------------------------------------
   it("T20: guarantees checkpoint and recovery state advance together atomically", () => {
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 10000 });
-    const recovery = coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 10000,
+    });
+    const recovery = coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
 
     const latestCheckpoint = store.getLatestCheckpoint(runId);
-    expect(latestCheckpoint?.checkpointId).toBe(recovery.checkpoint.checkpointId);
-    expect(latestCheckpoint?.checkpointVersion).toBe(recovery.checkpoint.checkpointVersion);
+    expect(latestCheckpoint?.checkpointId).toBe(
+      recovery.checkpoint.checkpointId,
+    );
+    expect(latestCheckpoint?.checkpointVersion).toBe(
+      recovery.checkpoint.checkpointVersion,
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -744,11 +938,13 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       sequenceNumber: 1,
       toolName: "run_command",
       inputPayload: { command: "touch /tmp/side-effect" },
-      contractBinding: boundContract.contentHash ? {
-        contractId: boundContract.spec.contractId,
-        version: boundContract.spec.version,
-        contentHash: boundContract.contentHash,
-      } : expect.anything(),
+      contractBinding: boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
       maxAttempts: 3,
       now: clock.nowIso(),
     });
@@ -764,24 +960,54 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     });
 
     store.transaction((tx) => {
-      tx.insertAction(action.snapshot, actEvt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAction(actionId, { type: "AUTHORIZE", now: clock.nowIso() }, () => "e1");
-      tx.transitionAction(actionId, { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() }, () => "e2");
-      tx.insertAttempt(att1.snapshot, att1Evt, { workerId: "worker-A", leaseId: workerClaim.lease.leaseId });
-      tx.transitionAttempt("att-p32-t21-1", { type: "DISPATCH", now: clock.nowIso() }, () => "e3");
-      tx.transitionAttempt("att-p32-t21-1", { type: "START", now: clock.nowIso() }, () => "e4");
+      tx.insertAction(action.snapshot, actEvt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAction(
+        actionId,
+        { type: "AUTHORIZE", now: clock.nowIso() },
+        () => "e1",
+      );
+      tx.transitionAction(
+        actionId,
+        { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() },
+        () => "e2",
+      );
+      tx.insertAttempt(att1.snapshot, att1Evt, {
+        workerId: "worker-A",
+        leaseId: workerClaim.lease.leaseId,
+      });
+      tx.transitionAttempt(
+        "att-p32-t21-1",
+        { type: "DISPATCH", now: clock.nowIso() },
+        () => "e3",
+      );
+      tx.transitionAttempt(
+        "att-p32-t21-1",
+        { type: "START", now: clock.nowIso() },
+        () => "e4",
+      );
     });
 
     clock.advanceMs(15000);
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 15000 });
-    coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 15000,
+    });
+    coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
 
     const att = store.getAttempt("att-p32-t21-1");
     expect(att?.status).toBe("UNKNOWN");
     expect(att?.errorPayload).toEqual(
       expect.objectContaining({
         reasonCode: "LEASE_EXPIRED_DURING_EXECUTION",
-      })
+      }),
     );
   });
 
@@ -799,11 +1025,13 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       sequenceNumber: 1,
       toolName: "read_file",
       inputPayload: { path: "data.txt" },
-      contractBinding: boundContract.contentHash ? {
-        contractId: boundContract.spec.contractId,
-        version: boundContract.spec.version,
-        contentHash: boundContract.contentHash,
-      } : expect.anything(),
+      contractBinding: boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
       maxAttempts: 3,
       now: clock.nowIso(),
     });
@@ -819,26 +1047,64 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     });
 
     store.transaction((tx) => {
-      tx.insertAction(action.snapshot, actEvt, { workerId: "worker-A", leaseId: claimA.lease.leaseId });
-      tx.transitionAction(actionId, { type: "AUTHORIZE", now: clock.nowIso() }, () => "e1");
-      tx.transitionAction(actionId, { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() }, () => "e2");
-      tx.insertAttempt(att1.snapshot, att1Evt, { workerId: "worker-A", leaseId: claimA.lease.leaseId });
-      tx.transitionAttempt("att-p32-t22-1", { type: "DISPATCH", now: clock.nowIso() }, () => "e3");
-      tx.transitionAttempt("att-p32-t22-1", { type: "START", now: clock.nowIso() }, () => "e4");
+      tx.insertAction(action.snapshot, actEvt, {
+        workerId: "worker-A",
+        leaseId: claimA.lease.leaseId,
+      });
+      tx.transitionAction(
+        actionId,
+        { type: "AUTHORIZE", now: clock.nowIso() },
+        () => "e1",
+      );
+      tx.transitionAction(
+        actionId,
+        { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() },
+        () => "e2",
+      );
+      tx.insertAttempt(att1.snapshot, att1Evt, {
+        workerId: "worker-A",
+        leaseId: claimA.lease.leaseId,
+      });
+      tx.transitionAttempt(
+        "att-p32-t22-1",
+        { type: "DISPATCH", now: clock.nowIso() },
+        () => "e3",
+      );
+      tx.transitionAttempt(
+        "att-p32-t22-1",
+        { type: "START", now: clock.nowIso() },
+        () => "e4",
+      );
     });
 
     clock.advanceMs(15000);
-    const supLease = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 15000 });
-    coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease.leaseId });
+    const supLease = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 15000,
+    });
+    coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease.leaseId,
+    });
 
     // Stale Worker A attempts to complete Attempt 1 using its expired worker lease
     expect(() => {
       store.transaction((tx) => {
         tx.transitionAttempt(
           "att-p32-t22-1",
-          { type: "COMPLETE", outputPayload: { ok: true }, now: clock.nowIso() },
+          {
+            type: "COMPLETE",
+            outputPayload: { ok: true },
+            now: clock.nowIso(),
+          },
           () => "e-fail",
-          { workerId: "worker-A", leaseId: claimA.lease.leaseId, nowIso: clock.nowIso() }
+          {
+            workerId: "worker-A",
+            leaseId: claimA.lease.leaseId,
+            nowIso: clock.nowIso(),
+          },
         );
       });
     }).toThrow(LeaseLostError);
@@ -856,7 +1122,7 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
 
     store.close();
 
-    const reopenedStore = new SqliteStateStore({ location: dbPath });
+    const reopenedStore = new SqliteStateStore({ location: dbPath }, undefined, () => new Date(clock.nowIso()).getTime());
     const run = reopenedStore.getRun(runId);
     expect(run?.contractBinding).toEqual({
       contractId: boundContract.spec.contractId,
@@ -868,7 +1134,7 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     expect(ckpt?.contractBinding).toEqual(run?.contractBinding);
 
     reopenedStore.close();
-    store = new SqliteStateStore({ location: dbPath });
+    store = new SqliteStateStore({ location: dbPath }, undefined, () => new Date(clock.nowIso()).getTime());
   });
 
   // -------------------------------------------------------------------------
@@ -885,11 +1151,13 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       sequenceNumber: 1,
       toolName: "read_file",
       inputPayload: { path: "source.txt" },
-      contractBinding: boundContract.contentHash ? {
-        contractId: boundContract.spec.contractId,
-        version: boundContract.spec.version,
-        contentHash: boundContract.contentHash,
-      } : expect.anything(),
+      contractBinding: boundContract.contentHash
+        ? {
+            contractId: boundContract.spec.contractId,
+            version: boundContract.spec.version,
+            contentHash: boundContract.contentHash,
+          }
+        : expect.anything(),
       maxAttempts: 3,
       now: clock.nowIso(),
     });
@@ -905,18 +1173,48 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
     });
 
     store.transaction((tx) => {
-      tx.insertAction(action.snapshot, actEvt, { workerId: "worker-A", leaseId: claimA.lease.leaseId });
-      tx.transitionAction(actionId, { type: "AUTHORIZE", now: clock.nowIso() }, () => "e1");
-      tx.transitionAction(actionId, { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() }, () => "e2");
-      tx.insertAttempt(att1.snapshot, att1Evt, { workerId: "worker-A", leaseId: claimA.lease.leaseId });
-      tx.transitionAttempt("att-chain-1", { type: "DISPATCH", now: clock.nowIso() }, () => "e3");
-      tx.transitionAttempt("att-chain-1", { type: "START", now: clock.nowIso() }, () => "e4");
+      tx.insertAction(action.snapshot, actEvt, {
+        workerId: "worker-A",
+        leaseId: claimA.lease.leaseId,
+      });
+      tx.transitionAction(
+        actionId,
+        { type: "AUTHORIZE", now: clock.nowIso() },
+        () => "e1",
+      );
+      tx.transitionAction(
+        actionId,
+        { type: "START_ATTEMPT", attemptNumber: 1, now: clock.nowIso() },
+        () => "e2",
+      );
+      tx.insertAttempt(att1.snapshot, att1Evt, {
+        workerId: "worker-A",
+        leaseId: claimA.lease.leaseId,
+      });
+      tx.transitionAttempt(
+        "att-chain-1",
+        { type: "DISPATCH", now: clock.nowIso() },
+        () => "e3",
+      );
+      tx.transitionAttempt(
+        "att-chain-1",
+        { type: "START", now: clock.nowIso() },
+        () => "e4",
+      );
     });
 
     // 1. Worker A crashes -> Supervisor 1 recovers -> Creates Attempt 2
     clock.advanceMs(15000);
-    const supLease1 = coordinator.claimSupervisorLease({ runId, supervisorId: "supervisor-1", ttlMs: 15000 });
-    const rec1 = coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease1.leaseId });
+    const supLease1 = coordinator.claimSupervisorLease({
+      runId,
+      supervisorId: "supervisor-1",
+      ttlMs: 15000,
+    });
+    const rec1 = coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease1.leaseId,
+    });
     expect(rec1.newAttempt?.attemptNumber).toBe(2);
 
     // 2. Attempt 2 runs and fails
@@ -925,22 +1223,31 @@ describe("Phase 32 — Mission Contract Checkpointing & Supervisor Heartbeat Fen
       tx.transitionAttempt(
         rec1.newAttempt!.attemptId,
         { type: "DISPATCH", now: clock.nowIso() },
-        () => "e-disp-2"
+        () => "e-disp-2",
       );
       tx.transitionAttempt(
         rec1.newAttempt!.attemptId,
         { type: "START", now: clock.nowIso() },
-        () => "e-start-2"
+        () => "e-start-2",
       );
       tx.transitionAttempt(
         rec1.newAttempt!.attemptId,
-        { type: "FAIL", errorPayload: { message: "File locked" }, exitCode: 1, now: clock.nowIso() },
-        () => "e-fail-2"
+        {
+          type: "FAIL",
+          errorPayload: { message: "File locked" },
+          exitCode: 1,
+          now: clock.nowIso(),
+        },
+        () => "e-fail-2",
       );
     });
 
     // 3. Supervisor 1 recovers again -> Creates Attempt 3
-    const rec2 = coordinator.recoverMission({ runId, supervisorId: "supervisor-1", supervisorLeaseId: supLease1.leaseId });
+    const rec2 = coordinator.recoverMission({
+      runId,
+      supervisorId: "supervisor-1",
+      supervisorLeaseId: supLease1.leaseId,
+    });
     expect(rec2.newAttempt?.attemptNumber).toBe(3);
 
     // 4. Verify full multi-attempt chain integrity

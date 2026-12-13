@@ -32,12 +32,8 @@ import { WorkerRuntime } from "../../src/application/worker-runtime.js";
 import { ProposalValidator } from "../../src/application/proposal-validator.js";
 import {
   AgentStepController,
-  DEFAULT_STEP_CONTROLLER_BUDGET,
+  
 } from "../../src/application/agent-step-controller.js";
-import {
-  PostPassVerificationLatch,
-  normalizeLatchPath,
-} from "../../src/application/post-pass-verification-latch.js";
 import { createExecutionPolicy } from "../../src/domain/policy.js";
 import {
   createMissionContract,
@@ -161,7 +157,7 @@ describe("Phase 48L — Post-Pass Verification Latch & Protection Gate", () => {
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-p48l-"));
     store = new SqliteStateStore();
-    clock = new SettableClock(new Date("2026-10-26T22:00:00Z"));
+    clock = new SettableClock(new Date());
     provider = new ControllableExecutionProvider();
     workspaceAdapter = new NodeFsWorkspaceAdapter({ workspaceRoot: tempDir });
     coordinator = new RunCoordinator(store, clock);

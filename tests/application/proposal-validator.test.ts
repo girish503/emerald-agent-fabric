@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SqliteStateStore } from "../../src/adapters/persistence/sqlite-state-store.js";
 import { RunCoordinator } from "../../src/application/run-coordinator.js";
@@ -648,6 +651,76 @@ describe("ProposalValidator Application Service", () => {
           contextSnapshot,
         })
       ).toThrow(ActionProposalRejectedError);
+    });
+
+    it("allows workspace filenames starting with '..' like '..foo.ts' while blocking drive-relative and symlink-escaped fallback reads", () => {
+      const { runSnapshot, contextSnapshot } = setupActiveRun();
+      const tmpWorkspace = fs.mkdtempSync(path.join(os.tmpdir(), "pv-path-test-"));
+      const externalDir = fs.mkdtempSync(path.join(os.tmpdir(), "pv-ext-test-"));
+      try {
+        // Valid filename starting with ".." inside workspace
+        const validDotDotName: ActionProposal = {
+          proposalId: "prop-dotdot-valid",
+          toolName: "read_file",
+          inputPayload: { path: "..foo.ts" },
+          contextSnapshotHash: contextSnapshot.contextHash,
+        };
+        const okRes = validator.validate(validDotDotName, {
+          runId: runSnapshot.runId,
+          contextSnapshot,
+          workspaceHostPath: tmpWorkspace,
+        });
+        expect(okRes.valid).toBe(true);
+
+        // Drive-relative path must be rejected
+        const driveRel: ActionProposal = {
+          proposalId: "prop-drive-rel",
+          toolName: "read_file",
+          inputPayload: { path: "C:secret.txt" },
+          contextSnapshotHash: contextSnapshot.contextHash,
+        };
+        const driveRes = validator.validate(driveRel, {
+          runId: runSnapshot.runId,
+          contextSnapshot,
+          workspaceHostPath: tmpWorkspace,
+        });
+        expect(driveRes.valid).toBe(false);
+
+        // Symlinked file inside workspace pointing outside must not trigger whole-file read leak in Stage 11e fallback
+        const externalSecret = path.join(externalDir, "outside.txt");
+        const outsideText = "line1\nline2\nline3\noutside_secret\n";
+        fs.writeFileSync(externalSecret, outsideText, "utf8");
+        const linkPath = path.join(tmpWorkspace, "escape-link.txt");
+        let symlinkCreated = false;
+        try {
+          fs.symlinkSync(externalSecret, linkPath);
+          symlinkCreated = true;
+        } catch (err: any) {
+          if (err.code !== "EPERM") throw err;
+        }
+        if (symlinkCreated) {
+          const editViaSymlink: ActionProposal = {
+            proposalId: "prop-symlink-edit",
+            toolName: "edit_file",
+            inputPayload: {
+              path: "escape-link.txt",
+              searchAnchor: outsideText.trim(),
+              replacementText: "modified",
+            },
+            contextSnapshotHash: contextSnapshot.contextHash,
+          };
+          const res = validator.validate(editViaSymlink, {
+            runId: runSnapshot.runId,
+            contextSnapshot,
+            workspaceHostPath: tmpWorkspace,
+          });
+          // Since resolveContainedExistingFile rejects symlink escape, it does not read externalSecret
+          expect(res.valid ? "valid" : res.reason).not.toBe("WHOLE_FILE_ANCHOR_DISALLOWED");
+        }
+      } finally {
+        fs.rmSync(tmpWorkspace, { recursive: true, force: true });
+        fs.rmSync(externalDir, { recursive: true, force: true });
+      }
     });
 
     it("transforms a validated proposal into an authoritative domain Action aggregate", () => {

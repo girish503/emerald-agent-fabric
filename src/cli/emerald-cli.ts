@@ -23,7 +23,7 @@ import type { PrincipalRecord } from "../transport/http/server.js";
  * - emerald submit --db <file> (--task <text> | --operation <name>) [--input <json>] [--capabilities <csv>]
  * - emerald inspect --db <file> --run-id <id>
  * - emerald server --db <file> [--port 3000] [--host 127.0.0.1] [--web-ui-root <dir>]
- * - emerald worker --db <file> [--once] [--model-provider <fixture|ollama|in-process>] [--physical-provider <docker|none>] [--model <name>] [--ollama-base-url <url>] [--workspace-root <dir>] [--worker-id <id>] [--lease-ttl-ms <n>] [--poll-interval-ms <n>] [--max-runs <n>]
+ * - emerald worker --db <file> [--once] [--model-provider <fixture|ollama|openai-compatible|in-process>] [--physical-provider <docker|none>] [--model <name>] [--ollama-base-url <url>] [--model-base-url <url>] [--spend-cap-usd <n>] [--workspace-root <dir>] [--worker-id <id>] [--lease-ttl-ms <n>] [--poll-interval-ms <n>] [--max-runs <n>]
  */
 
 import * as fs from "node:fs";
@@ -100,6 +100,12 @@ import { DualGateStatisticalAggregator } from "../application/evaluation/dual-ga
 import { GovernedModelRouterService } from "../application/governed-model-router.js";
 import { OllamaModelProvider } from "../adapters/models/ollama-model-provider.js";
 import { GATE_EVALUATION_THRESHOLDS } from "../domain/dual-gate-evaluation.js";
+import { evaluateTraceGuardrails } from "../evidence/trace-replay-runner.js";
+import {
+  formatGuardrailEvaluationReportError,
+  parseGuardrailEvaluationReport,
+  type GuardrailEvaluationReport,
+} from "../evidence/guardrail-report-schema.js";
 
 export const SUPPORTED_BENCHMARK_CONDITIONS: readonly BenchmarkCondition[] = [
   "CONTROL_A_MODEL_ONLY",
@@ -832,7 +838,7 @@ export class EmeraldCli {
       if (sub === "submit") {
         const parsed = this.parseValueFlags(
           rest,
-          ["--db", "--key", "--operation", "--task", "--parent-task", "--repo", "--input", "--capabilities", "--max-attempts", "--timeout-ms"],
+          ["--db", "--key", "--operation", "--task", "--parent-task", "--repo", "--input", "--capabilities", "--max-attempts", "--timeout-ms", "--verification-spec"],
           usage
         );
         if ("error" in parsed) return parsed.error;
@@ -871,44 +877,54 @@ export class EmeraldCli {
         const timeoutMs = intFlag("--timeout-ms");
         if (maxAttempts === "bad" || timeoutMs === "bad") return fail("--max-attempts and --timeout-ms must be positive integers");
         const capabilities = flags.has("--capabilities")
-          ? flags.get("--capabilities")!.split(",").map((c) => c.trim()).filter(Boolean)
-          : undefined;
-        const parentTaskId = flags.get("--parent-task");
+                  ? flags.get("--capabilities")!.split(",").map((c) => c.trim()).filter(Boolean)
+                  : undefined;
+                let verificationSpecs: any[] | undefined;
+                if (flags.has("--verification-spec")) {
+                  try {
+                    const rawSpec = JSON.parse(flags.get("--verification-spec")!);
+                    verificationSpecs = Array.isArray(rawSpec) ? rawSpec : [rawSpec];
+                  } catch {
+                    return fail("--verification-spec must be valid JSON");
+                  }
+                }
+                const parentTaskId = flags.get("--parent-task");
 
-        const result = withRouter(dbPath, 1, (router, coordinator, store) => {
-          // The run is created in CREATED (never queued here); the router admits it under its cap.
-          const submitted = submitDurableTask(store, coordinator, {
-            operation,
-            task,
-            input,
-            maxAttempts,
-            timeoutMs,
-            idempotencyKey: key,
-            capabilities,
-            repositoryPath,
-            deferQueue: true,
-          });
-          try {
-            const routed = router.submitTask({
-              submissionKey: key,
-              taskId: submitted.taskId,
-              ...(parentTaskId ? { parentTaskId } : {}),
-              ...(maxAttempts !== undefined ? { maxAttempts } : {}),
-              ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-            });
-            return { taskId: routed.taskId, runId: routed.runId, status: coordinator.getRun(routed.runId)?.status ?? null, duplicate: routed.duplicate };
-          } catch (err: unknown) {
-            // Topology/conflict rejection: do not leave an unrouted CREATED run behind.
-            if (!submitted.deduplicated) {
-              try {
-                coordinator.cancelRun(submitted.runId, "Router submission rejected");
-              } catch {
-                // already terminal; nothing further to clean up
-              }
-            }
-            throw err;
-          }
-        });
+                const result = withRouter(dbPath, 1, (router, coordinator, store) => {
+                  // The run is created in CREATED (never queued here); the router admits it under its cap.
+                  const submitted = submitDurableTask(store, coordinator, {
+                    operation,
+                    task,
+                    input,
+                    maxAttempts,
+                    timeoutMs,
+                    idempotencyKey: key,
+                    capabilities,
+                    repositoryPath,
+                    verificationSpecs,
+                    deferQueue: true,
+                  });
+                  try {
+                    const routed = router.submitTask({
+                      submissionKey: key,
+                      taskId: submitted.taskId,
+                      ...(parentTaskId ? { parentTaskId } : {}),
+                      ...(maxAttempts !== undefined ? { maxAttempts } : {}),
+                      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+                    });
+                    return { taskId: routed.taskId, runId: routed.runId, status: coordinator.getRun(routed.runId)?.status ?? null, duplicate: routed.duplicate };
+                  } catch (err: unknown) {
+                    // Topology/conflict rejection: do not leave an unrouted CREATED run behind.
+                    if (!submitted.deduplicated) {
+                      try {
+                        coordinator.cancelRun(submitted.runId, "Router submission rejected");
+                      } catch {
+                        // already terminal; nothing further to clean up
+                      }
+                    }
+                    throw err;
+                  }
+                });
         return { exitCode: 0, output: JSON.stringify(result) };
       }
 
@@ -929,7 +945,7 @@ export class EmeraldCli {
    */
   private async handleWorker(args: readonly string[]): Promise<{ exitCode: number; output: string }> {
     const usage =
-      "Usage: emerald worker --db <file> [--once] [--model-provider <fixture|ollama|in-process>] [--model <name>] [--model-timeout-ms <n>] [--ollama-base-url <url>] [--workspace-root <dir>] [--artifact-root <dir>] [--worker-id <id>] [--lease-ttl-ms <n>] [--poll-interval-ms <n>] [--max-runs <n>] [--allow-unverified-completion]";
+      "Usage: emerald worker --db <file> [--once] [--model-provider <fixture|ollama|openai-compatible|in-process>] [--model <name>] [--model-timeout-ms <n>] [--ollama-base-url <url>] [--model-base-url <url>] [--spend-cap-usd <n>] [--workspace-root <dir>] [--artifact-root <dir>] [--worker-id <id>] [--lease-ttl-ms <n>] [--poll-interval-ms <n>] [--max-runs <n>] [--allow-unverified-completion]";
     const valueFlags = [
       "--db",
       "--workspace-root",
@@ -943,6 +959,8 @@ export class EmeraldCli {
       "--model",
       "--model-timeout-ms",
       "--ollama-base-url",
+      "--model-base-url",
+      "--spend-cap-usd",
     ];
     let once = false;
     let allowUnverifiedCompletion = false;
@@ -965,14 +983,19 @@ export class EmeraldCli {
     const modelProviderRaw = flags.get("--model-provider");
     if (
       modelProviderRaw !== undefined &&
-      !["in-process", "fixture", "ollama"].includes(modelProviderRaw)
+      !["in-process", "fixture", "ollama", "openai-compatible"].includes(modelProviderRaw)
     ) {
       return {
         exitCode: 1,
-        output: `Error: unsupported --model-provider '${modelProviderRaw}'. Supported: fixture, ollama, in-process`,
+        output: `Error: unsupported --model-provider '${modelProviderRaw}'. Supported: fixture, ollama, openai-compatible, in-process`,
       };
     }
-    const modelProvider = modelProviderRaw as "in-process" | "fixture" | "ollama" | undefined;
+    const modelProvider = modelProviderRaw as
+      | "in-process"
+      | "fixture"
+      | "ollama"
+      | "openai-compatible"
+      | undefined;
 
     const physicalProviderRaw = flags.get("--physical-provider");
     if (
@@ -999,6 +1022,16 @@ export class EmeraldCli {
       return { exitCode: 1, output: "Error: --lease-ttl-ms, --poll-interval-ms, --max-runs and --model-timeout-ms must be positive integers" };
     }
 
+    let spendCapUsd: number | undefined;
+    if (flags.has("--spend-cap-usd")) {
+      const rawCap = flags.get("--spend-cap-usd")!;
+      const parsedCap = Number(rawCap);
+      if (!Number.isFinite(parsedCap) || parsedCap < 0) {
+        return { exitCode: 1, output: "Error: --spend-cap-usd must be a non-negative finite number" };
+      }
+      spendCapUsd = parsedCap;
+    }
+
     const controller = new AbortController();
     const stop = (): void => {
       if (controller.signal.aborted) process.exit(130); // second signal: stop now; the lease expires and recovery takes over
@@ -1022,6 +1055,8 @@ export class EmeraldCli {
         model: flags.get("--model"),
         modelTimeoutMs,
         ollamaBaseUrl: flags.get("--ollama-base-url"),
+        modelBaseUrl: flags.get("--model-base-url"),
+        spendCapUsd,
         allowUnverifiedCompletion,
       });
       return { exitCode: once && result.errors > 0 ? 1 : 0, output: "" };
@@ -2167,6 +2202,7 @@ export class EmeraldCli {
           "  run-fixtures           Execute deterministic clean-room dual-gate evaluation",
           "  run-live               Execute live model capability evaluation (requires founder approval)",
           "  report                 Generate capability certification scorecard",
+          "  guardrails             Evaluate a trace JSON through the 7-rule guardrail pipeline (CI gate)",
         ].join("\n"),
       };
     }
@@ -2184,6 +2220,8 @@ export class EmeraldCli {
         return await this.handleEvalRunLive(subArgs);
       case "report":
         return this.handleEvalReport(subArgs);
+      case "guardrails":
+        return this.handleEvalGuardrails(subArgs);
       default:
         return {
           exitCode: 1,
@@ -2785,6 +2823,69 @@ export class EmeraldCli {
     return { exitCode: 0, output: lines.join("\n") };
   }
 
+  private handleEvalGuardrails(args: readonly string[]): { exitCode: number; output: string } {
+    const isJson = args.includes("--json");
+    const filePath = args.find((arg) => !arg.startsWith("--"));
+    if (!filePath) {
+      return {
+        exitCode: 2,
+        output: "Usage: emerald eval guardrails <trace.json> [--json]",
+      };
+    }
+
+    let raw: unknown;
+    try {
+      raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    } catch (err) {
+      return {
+        exitCode: 2,
+        output: `Error: unable to read/parse '${filePath}': ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+
+    let result: GuardrailEvaluationReport;
+    try {
+      result = parseGuardrailEvaluationReport(evaluateTraceGuardrails(raw));
+    } catch (err) {
+      return {
+        exitCode: 1,
+        output: `Error: invalid guardrail result: ${formatGuardrailEvaluationReportError(err)}`,
+      };
+    }
+    if (isJson) {
+      return { exitCode: result.passed ? 0 : 1, output: JSON.stringify(result, null, 2) };
+    }
+
+    const lines = [
+      "Emerald Guardrail Report",
+      "========================",
+      `Trace: ${result.traceId}  Run: ${result.runId}`,
+      `Status: ${String(result.guardrailStatus).toUpperCase()}  Passed: ${result.passed}  Checks: ${result.checksPassed}/${result.checks.length}`,
+      "",
+    ];
+
+    for (const check of result.checks) {
+      lines.push(
+        `  [${check.passed ? "PASS" : "FAIL"}] ${check.rule} (${check.violationCount} violation${check.violationCount === 1 ? "" : "s"})`
+      );
+    }
+
+    if (result.violations.length > 0) {
+      lines.push("", "Violations:");
+      for (const violation of result.violations) {
+        lines.push(`  - [${violation.rule}] ${violation.spanId}: ${violation.message}`);
+      }
+    }
+
+    if (result.guardrailErrors && result.guardrailErrors.length > 0) {
+      lines.push("", "Engine errors:");
+      for (const error of result.guardrailErrors) lines.push(`  - ${error}`);
+    }
+
+    lines.push("", `Report hash: ${result.guardrailReportHash}`);
+    return { exitCode: result.passed ? 0 : 1, output: lines.join("\n") };
+  }
+
   private handleApprovalCommand(args: readonly string[]): { exitCode: number; output: string } {
     const sub = args[0];
     if (sub === "list") {
@@ -3053,9 +3154,9 @@ Commands:
                                          List durable approval requests from SQLite store
   emerald inspect --db <file> --run-id <id>
                                          Show a durable run and its event history (read-only)
-  emerald worker --db <file> [--once] [--model-provider <fixture|ollama|in-process>] [--model <name>] [--ollama-base-url <url>] [--workspace-root <dir>] [--lease-ttl-ms <n>]
+  emerald worker --db <file> [--once] [--model-provider <fixture|ollama|openai-compatible|in-process>] [--model <name>] [--ollama-base-url <url>] [--model-base-url <url>] [--spend-cap-usd <n>] [--workspace-root <dir>] [--lease-ttl-ms <n>]
                                          Claim and execute queued runs from an existing database
-                                         (modes: in-process, fixture, ollama; Ctrl+C finishes the in-flight run)
+                                         (modes: in-process, fixture, ollama, openai-compatible; Ctrl+C finishes the in-flight run)
   emerald recovery status --db <file> [--run-id <id>] [--json]
                                          Show read-only tenant launch-gate diagnostic status (8 fields only)
   emerald recovery sweep --db <file> --workers-stopped [--workspace-root <dir>]

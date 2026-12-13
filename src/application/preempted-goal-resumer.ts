@@ -13,7 +13,6 @@
 import { ClockPort, SystemClock } from "../ports/clock.port.js";
 import { sha256Hex } from "../domain/canonical-hash.js";
 import { GoalPriority } from "../domain/goal-priority.js";
-import { PreemptionCheckpoint } from "../domain/goal-preemption.js";
 import { GoalPreemptionManager } from "./goal-preemption-manager.js";
 
 export interface ResumeGoalParams {

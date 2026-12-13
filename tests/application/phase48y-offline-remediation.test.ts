@@ -30,8 +30,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import { SqliteStateStore } from "../../src/adapters/persistence/sqlite-state-store.js";
-import { NodeFsWorkspaceAdapter } from "../../src/adapters/workspace/node-fs-workspace-adapter.js";
-import { RunCoordinator } from "../../src/application/run-coordinator.js";
+import type { RunSnapshot } from "../../src/domain/invariants.js";
 import { ProposalValidator } from "../../src/application/proposal-validator.js";
 import { SystemClock } from "../../src/ports/clock.port.js";
 import { ModelProviderPort } from "../../src/ports/model-provider.port.js";
@@ -40,19 +39,19 @@ import {
   LiveAgentBrain,
   deriveActionProposalSchema,
   projectModelFacingObservationContent,
-  INTERNAL_DIGEST_FIELDS,
-  GOVERNED_REPAIR_OBSERVATION_DISPLAY_ORDER,
+  
+  
 } from "../../src/application/live-agent-brain.js";
 import {
   formatModelFacingToolCatalog,
-  projectToolDefinition,
-  inspectToolProjection,
+  
+  
 } from "../../src/domain/tool-projection.js";
 import {
   INITIAL_TOOL_DEFINITIONS,
-  WRITE_FILE_TOOL,
-  READ_FILE_TOOL,
-  staticToolRegistry,
+  
+  
+  
   defaultGovernedToolRegistry,
 } from "../../src/domain/tool.js";
 import {
@@ -64,9 +63,8 @@ import {
   ContextSnapshot,
   DEFAULT_CONTEXT_BUDGET,
   Observation,
-  computeContextHash,
+  
 } from "../../src/domain/context.js";
-import { createAndActivateContract } from "./test-helpers.js";
 
 // ============================================================================
 // Test Doubles
@@ -98,16 +96,14 @@ describe("Phase 48Y: Offline Remediation & Model-Facing Schema Hardening", () =>
   let tempDir: string;
   let store: SqliteStateStore;
   let clock: SystemClock;
-  let coordinator: RunCoordinator;
-  let workspaceAdapter: NodeFsWorkspaceAdapter;
+  
+  
   const workerId = "worker-phase48y-1";
 
   beforeEach(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-phase48y-test-"));
     store = new SqliteStateStore();
     clock = new SystemClock();
-    coordinator = new RunCoordinator(store, clock);
-    workspaceAdapter = new NodeFsWorkspaceAdapter({ workspaceRoot: tempDir });
 
     store.transaction((tx) => {
       tx.insertWorker({
@@ -457,7 +453,7 @@ describe("Phase 48Y: Offline Remediation & Model-Facing Schema Hardening", () =>
         },
         createdAt: "2026-10-28T10:00:00.000Z",
         updatedAt: "2026-10-28T10:00:00.000Z",
-      };
+      } as unknown as RunSnapshot;
 
       const validator = new ProposalValidator({ toolRegistry: defaultGovernedToolRegistry });
       const result = validator.validate(
@@ -477,12 +473,14 @@ describe("Phase 48Y: Offline Remediation & Model-Facing Schema Hardening", () =>
           run,
           contract,
           leaseId: "lease-1",
-          targetFilePath: targetRel,
           workspaceHostPath: tempDir,
         }
       );
 
       expect(result.valid).toBe(false);
+      if (result.valid) {
+        throw new Error("Expected proposal validation to fail");
+      }
       expect(result.reason).toBe("DISALLOWED_FILE_OVERWRITE");
       expect(result.message).toContain("Direct overwrite of existing file 'src/hex.js' via 'write_file' is disallowed");
     });
@@ -540,7 +538,7 @@ describe("Phase 48Y: Offline Remediation & Model-Facing Schema Hardening", () =>
         },
         createdAt: "2026-10-28T10:00:00.000Z",
         updatedAt: "2026-10-28T10:00:00.000Z",
-      };
+      } as unknown as RunSnapshot;
 
       const validator = new ProposalValidator({ toolRegistry: defaultGovernedToolRegistry });
       const result = validator.validate(
@@ -559,7 +557,6 @@ describe("Phase 48Y: Offline Remediation & Model-Facing Schema Hardening", () =>
           run,
           contract,
           leaseId: "lease-1",
-          targetFilePath: newFileRel,
           workspaceHostPath: tempDir,
         }
       );

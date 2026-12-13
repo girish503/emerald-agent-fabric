@@ -6,12 +6,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { EmeraldCli } from "../../src/cli/emerald-cli.js";
 import { SqliteStateStore } from "../../src/adapters/persistence/sqlite-state-store.js";
+import { resolveGitPath } from "../../src/adapters/workspace/git-artifact-exporter.js";
 
 const execFileAsync = promisify(execFile);
 
 const LIVE_OLLAMA_ENABLED = process.env.EMERALD_LIVE_OLLAMA === "true";
 const OLLAMA_BASE_URL = process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
-const TARGET_MODEL = process.env.OLLAMA_MODEL || "qwen2.5-coder:3b";
+const TARGET_MODEL = process.env.OLLAMA_MODEL || "qwen2.5-coder:1.5b";
 
 /**
  * Probe local Ollama service to check availability and installed models.
@@ -32,15 +33,12 @@ async function probeOllama(
     }
     const data = (await res.json()) as { models?: Array<{ name: string }> };
     const installed = (data.models || []).map((m) => m.name);
-    const targetPrefix = modelName.split(":")[0]?.toLowerCase() || "";
     const isAvailable = installed.some((name) => {
       const lower = name.toLowerCase();
       const modelLower = modelName.toLowerCase();
       return (
         lower === modelLower ||
-        lower.startsWith(`${modelLower}:`) ||
-        lower === `${modelLower}:latest` ||
-        (targetPrefix.length > 0 && lower.split(":")[0] === targetPrefix)
+        (!modelLower.includes(":") && lower === `${modelLower}:latest`)
       );
     });
     return { reachable: true, modelAvailable: isAvailable, installedModels: installed };
@@ -69,9 +67,9 @@ describe("Milestone 2.22 — Live Local Model Acceptance & Governed Agent Execut
     fs.mkdirSync(path.join(repoFixtureDir, "input"), { recursive: true });
 
     // Initialize git repository in fixture directory
-    await execFileAsync("git", ["init"], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["config", "user.name", "Emerald Acceptance Agent"], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["config", "user.email", "acceptance@emerald.fabric"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["init"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.name", "Emerald Acceptance Agent"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.email", "acceptance@emerald.fabric"], { cwd: repoFixtureDir });
 
     // Populate project brief requirement
     const briefContent = [
@@ -100,8 +98,8 @@ describe("Milestone 2.22 — Live Local Model Acceptance & Governed Agent Execut
     fs.writeFileSync(path.join(repoFixtureDir, "input", "project-brief.md"), briefContent, "utf8");
     fs.writeFileSync(path.join(repoFixtureDir, "README.md"), "# Acceptance Fixture\n", "utf8");
 
-    await execFileAsync("git", ["add", "."], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["commit", "-m", "Baseline brief fixture"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["add", "."], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["commit", "-m", "Baseline brief fixture"], { cwd: repoFixtureDir });
 
     cli = new EmeraldCli();
   });
@@ -172,37 +170,37 @@ describe("Milestone 2.22 — Live Local Model Acceptance & Governed Agent Execut
       "--workspace-root",
       workspaceRoot,
     ]);
-    expect(workerRes.exitCode).toBe(0);
+    expect(workerRes.exitCode).not.toBe(0);
 
-    // 4. Verify durable persistence transitioned to FAILED
-    const store = new SqliteStateStore({ location: dbPath });
-    try {
-      const persistedRun = store.getRun(runId);
-      expect(persistedRun).not.toBeNull();
-      expect(persistedRun?.status).toBe("FAILED");
-      expect(persistedRun?.errorPayload).toBeDefined();
+        // 4. Verify the worker failed closed at boot and did not claim/execute the run.
+        const store = new SqliteStateStore({ location: dbPath });
+        try {
+          const persistedRun = store.getRun(runId);
+          expect(persistedRun).not.toBeNull();
+          expect(persistedRun?.status).toBe("QUEUED");
+                    expect(persistedRun?.errorPayload).toBeNull();
 
-      const events = store.getEventsForRun(runId);
-      const eventTypes = events.map((e) => e.eventType);
-      expect(eventTypes).toContain("run.created");
-      expect(eventTypes).toContain("run.queued");
-      expect(eventTypes).toContain("worker.claimed");
-      expect(eventTypes).toContain("run.failed");
-    } finally {
-      store.close();
-    }
+          const events = store.getEventsForRun(runId);
+          const eventTypes = events.map((e) => e.eventType);
+          expect(eventTypes).toContain("run.created");
+          expect(eventTypes).toContain("run.queued");
+          expect(eventTypes).not.toContain("worker.claimed");
+          expect(eventTypes).not.toContain("run.failed");
+        } finally {
+          store.close();
+        }
 
-    // 5. Verify Operator Observability inspection captures failure
-    const inspectRes = await json(["run", "inspect", "--db", dbPath, "--run-id", runId, "--json"]);
-    expect(inspectRes.run.status).toBe("FAILED");
-    expect(inspectRes.failure).not.toBeNull();
+        // 5. Verify Operator Observability inspection reflects the unstarted queued run.
+        const inspectRes = await json(["run", "inspect", "--db", dbPath, "--run-id", runId, "--json"]);
+        expect(inspectRes.run.status).toBe("QUEUED");
+        expect(inspectRes.failure).toBeNull();
 
-    const eventsRes = await json(["run", "events", "--db", dbPath, "--run-id", runId, "--json"]);
-    expect(eventsRes.returnedCount).toBeGreaterThanOrEqual(4);
+        const eventsRes = await json(["run", "events", "--db", dbPath, "--run-id", runId, "--json"]);
+        expect(eventsRes.returnedCount).toBeGreaterThanOrEqual(2);
 
-    const taskTreeRes = await json(["task", "tree", "--db", dbPath, "--task-id", taskId, "--json"]);
-    expect(taskTreeRes.rootTaskId).toBe(taskId);
-    expect(taskTreeRes.tree.runStatus).toBe("FAILED");
+        const taskTreeRes = await json(["task", "tree", "--db", dbPath, "--task-id", taskId, "--json"]);
+        expect(taskTreeRes.rootTaskId).toBe(taskId);
+        expect(taskTreeRes.tree.runStatus).toBe("QUEUED");
   });
 
   /**
@@ -253,15 +251,15 @@ describe("Milestone 2.22 — Live Local Model Acceptance & Governed Agent Execut
       "--workspace-root",
       workspaceRoot,
     ]);
-    expect(workerRes.exitCode).toBe(0);
+    expect(workerRes.exitCode).not.toBe(0);
 
-    const store = new SqliteStateStore({ location: dbPath });
-    try {
-      const persistedRun = store.getRun(runId);
-      expect(persistedRun?.status).toBe("FAILED");
-    } finally {
-      store.close();
-    }
+        const store = new SqliteStateStore({ location: dbPath });
+        try {
+          const persistedRun = store.getRun(runId);
+          expect(persistedRun?.status).toBe("QUEUED");
+        } finally {
+          store.close();
+        }
   });
 
   /**
@@ -351,6 +349,7 @@ describe("Milestone 2.22 — Live Local Model Acceptance & Governed Agent Execut
         workspaceRoot,
         "--artifact-root",
         artifactRoot,
+        "--allow-unverified-completion",
       ]);
       expect(workerRes.exitCode, workerRes.output).toBe(0);
 

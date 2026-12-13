@@ -1656,9 +1656,42 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
   // Live DAG Streaming & Approval Routes
   // --------------------------------------------------------------------------
   const buildRunDagSnapshot = (runOrTaskId: string, tenantId?: string) => {
-    if (!effectiveStore) return null;
+    if (!effectiveStore || !tenantId) return null;
     const db = (effectiveStore as any).db;
     if (!db || typeof db.prepare !== "function") return null;
+
+    const resolveAuthoritativeTenant = (taskId: string): string | null => {
+      try {
+        const active = effectiveStore.findContractsByTaskId(taskId, "ACTIVE");
+        const contracts = active.length > 0 ? active : effectiveStore.findContractsByTaskId(taskId);
+        const latest = contracts[contracts.length - 1];
+        const contractTenant = latest?.spec?.policy?.tenantId;
+        return typeof contractTenant === "string" && contractTenant.trim().length > 0
+          ? contractTenant
+          : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const resolveRootTaskId = (startTaskId: string): string | null => {
+      const visitedAncestors = new Set<string>([startTaskId]);
+      let curr = startTaskId;
+      let rel = db.prepare("SELECT parent_task_id FROM task_relations WHERE child_task_id = ?").get(curr) as
+        | { parent_task_id?: string }
+        | undefined;
+      while (rel?.parent_task_id) {
+        if (visitedAncestors.has(rel.parent_task_id)) {
+          return null;
+        }
+        visitedAncestors.add(rel.parent_task_id);
+        curr = rel.parent_task_id;
+        rel = db.prepare("SELECT parent_task_id FROM task_relations WHERE child_task_id = ?").get(curr) as
+          | { parent_task_id?: string }
+          | undefined;
+      }
+      return curr;
+    };
 
     let rootTaskId: string | null = null;
     let targetRun: any = null;
@@ -1671,29 +1704,25 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
     } catch {}
 
     if (targetRun) {
-      let curr = targetRun.task_id;
-      let rel = db.prepare("SELECT * FROM task_relations WHERE child_task_id = ?").get(curr) as any;
-      while (rel?.parent_task_id) {
-        curr = rel.parent_task_id;
-        rel = db.prepare("SELECT * FROM task_relations WHERE child_task_id = ?").get(curr) as any;
-      }
-      rootTaskId = curr;
+      rootTaskId = resolveRootTaskId(targetRun.task_id);
+      if (!rootTaskId) return null;
     } else if (targetTask) {
-      let curr = targetTask.task_id;
-      let rel = db.prepare("SELECT * FROM task_relations WHERE child_task_id = ?").get(curr) as any;
-      while (rel?.parent_task_id) {
-        curr = rel.parent_task_id;
-        rel = db.prepare("SELECT * FROM task_relations WHERE child_task_id = ?").get(curr) as any;
-      }
-      rootTaskId = curr;
+      rootTaskId = resolveRootTaskId(targetTask.task_id);
+      if (!rootTaskId) return null;
     }
 
     if (!rootTaskId) {
       if (runOrTaskId === "latest" || !runOrTaskId) {
-        const latestRoot = db.prepare("SELECT task_id FROM tasks WHERE task_id NOT LIKE '%__sub__%' ORDER BY created_at DESC LIMIT 1").get() as any;
-        if (latestRoot) {
-          rootTaskId = latestRoot.task_id;
-        } else {
+        const rootCandidates = db
+          .prepare("SELECT task_id FROM tasks WHERE task_id NOT LIKE '%\\_\\_sub\\_\\_%' ESCAPE '\\' ORDER BY created_at DESC LIMIT 200")
+          .all() as Array<{ task_id: string }>;
+        for (const candidate of rootCandidates) {
+          if (resolveAuthoritativeTenant(candidate.task_id) === tenantId) {
+            rootTaskId = candidate.task_id;
+            break;
+          }
+        }
+        if (!rootTaskId) {
           return null;
         }
       } else {
@@ -1704,18 +1733,16 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
     const rootTask = db.prepare("SELECT * FROM tasks WHERE task_id = ?").get(rootTaskId) as any;
     if (!rootTask) return null;
 
-    if (tenantId) {
-      let rootPayload: any = {};
-      try {
-        rootPayload = JSON.parse(rootTask.input_payload || "{}");
-      } catch {}
-      if (rootPayload.tenantId && rootPayload.tenantId !== tenantId) {
-        return null;
-      }
+    const authoritativeTenant = resolveAuthoritativeTenant(rootTaskId);
+    if (!authoritativeTenant || authoritativeTenant !== tenantId) {
+      return null;
     }
     const rootRun = db.prepare("SELECT * FROM runs WHERE task_id = ? ORDER BY created_at DESC LIMIT 1").get(rootTaskId) as any;
 
-    const childTasks = db.prepare("SELECT * FROM tasks WHERE task_id LIKE ? ORDER BY created_at ASC").all(`${rootTaskId}__sub__%`) as any[];
+    const escapeLikePattern = (value: string): string => value.replace(/[\\%_]/g, "\\$&");
+    const childTasks = db
+      .prepare("SELECT * FROM tasks WHERE task_id LIKE ? ESCAPE '\\' ORDER BY created_at ASC")
+      .all(`${escapeLikePattern(rootTaskId)}__sub__%`) as any[];
 
     const nodes = childTasks.map((t: any) => {
       let payload: any = {};
@@ -2735,7 +2762,7 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
     }
 
     const existing = effectiveApprovalControl.getApproval(approvalId);
-    if (!existing || (existing.tenantId && existing.tenantId !== principal.tenantId)) {
+    if (!existing || !existing.tenantId || existing.tenantId !== principal.tenantId) {
       return notFound(request, reply, "Approval");
     }
     if (existing.status !== "PENDING") {
@@ -2810,7 +2837,7 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
     }
 
     const existing = effectiveApprovalControl.getApproval(approvalId);
-    if (!existing || (existing.tenantId && existing.tenantId !== principal.tenantId)) {
+    if (!existing || !existing.tenantId || existing.tenantId !== principal.tenantId) {
       return notFound(request, reply, "Approval");
     }
     if (existing.status !== "PENDING") {
@@ -2879,7 +2906,7 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
     }
 
     const existing = effectiveApprovalControl.getApproval(approvalId);
-    if (!existing || (existing.tenantId && existing.tenantId !== principal.tenantId)) {
+    if (!existing || !existing.tenantId || existing.tenantId !== principal.tenantId) {
       return notFound(request, reply, "Approval");
     }
 
@@ -2909,7 +2936,7 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
     const reason = parsed.data.reason;
 
     const existing = effectiveApprovalControl.getApproval(approvalId);
-    if (!existing || (existing.tenantId && existing.tenantId !== principal.tenantId)) {
+    if (!existing || !existing.tenantId || existing.tenantId !== principal.tenantId) {
       return notFound(request, reply, "Approval");
     }
     if (existing.status !== "PENDING") {
@@ -2935,11 +2962,13 @@ export function buildFastifyServer(options: ServerOptions = {}): FastifyInstance
           if (snap) {
             runStatus = snap.status as TaskStatus;
             if (snap.status === "WAITING_APPROVAL") {
-              effectiveCoordinator.failRun(
+              const transition = effectiveCoordinator.rejectApprovalTransition(
                 updated.runId,
-                `High-risk operation '${updated.operation}' rejected by operator: ${reason ?? "no reason specified"}`
+                approvalId,
+                principal.principalId,
+                reason ?? "Rejected by operator"
               );
-              runStatus = "FAILED";
+              runStatus = transition.run.status as TaskStatus;
             }
           }
         }

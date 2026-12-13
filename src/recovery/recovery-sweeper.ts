@@ -175,18 +175,18 @@ export class RecoverySweeper {
     this.stopped = false;
 
     const tick = (): void => {
-      if (this.stopped) return;
-      this.inFlight = this.sweepOnce()
-        .then((result) => this.onSweep?.(result))
-        .catch((err: unknown) => this.onError?.(err))
-        .finally(() => {
-          this.inFlight = null;
-          if (!this.stopped) {
-            this.timer = setTimeout(tick, intervalMs);
-            this.timer.unref?.();
-          }
-        });
-    };
+          if (this.stopped) return;
+          this.inFlight = this.sweepOnce()
+            .then((result) => this.onSweep?.(result))
+            .catch((err: unknown) => this.onError?.(err))
+            .finally(() => {
+              this.inFlight = null;
+              if (!this.stopped) {
+                this.timer = setTimeout(tick, intervalMs);
+                this.timer.unref?.();
+              }
+            });
+        };
     this.timer = setTimeout(tick, 0);
     this.timer.unref?.();
   }

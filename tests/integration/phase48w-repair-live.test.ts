@@ -76,7 +76,7 @@ describe("Phase 48W — Single Live Trial: Governed Repair of EAF-BM-02 with Pha
     expect(task.groundedDefect).toContain("parseHex(h)");
     expect(task.groundedDefect).toContain("shorthand three-digit hexadecimal");
 
-    const initialHexJs = task.initialFiles["src/hex.js"];
+    const initialHexJs = task.initialFiles["src/hex.js"]!;
     expect(initialHexJs).toBeDefined();
 
     const initialHash = crypto
@@ -97,6 +97,9 @@ describe("Phase 48W — Single Live Trial: Governed Repair of EAF-BM-02 with Pha
       // F2P
       const [f2pCmd, ...f2pArgs] = task.failToPass.testCommand;
       let f2pExitCode = 0;
+      if (f2pCmd === undefined) {
+        throw new Error("Missing F2P test command");
+      }
       try {
         await execFileAsync(f2pCmd, f2pArgs, { cwd: tempDir });
       } catch (err: any) {
@@ -107,6 +110,9 @@ describe("Phase 48W — Single Live Trial: Governed Repair of EAF-BM-02 with Pha
       // P2P
       const [p2pCmd, ...p2pArgs] = task.passToPass.testCommand;
       let p2pExitCode = 0;
+      if (p2pCmd === undefined) {
+        throw new Error("Missing P2P test command");
+      }
       try {
         await execFileAsync(p2pCmd, p2pArgs, { cwd: tempDir });
       } catch (err: any) {
@@ -210,7 +216,7 @@ describe("Phase 48W — Single Live Trial: Governed Repair of EAF-BM-02 with Pha
       // 3. Setup Benchmark Runner
       const runner = new Phase43BenchmarkRunner();
       const task = runner.getTask("EAF-BM-02");
-      const initialTargetContent = task.initialFiles["src/hex.js"];
+      const initialTargetContent = task.initialFiles["src/hex.js"]!;
       const initialTargetHash = crypto
         .createHash("sha256")
         .update(initialTargetContent, "utf8")
@@ -499,7 +505,7 @@ describe("Phase 48W — Single Live Trial: Governed Repair of EAF-BM-02 with Pha
             cleanRoomF2PRatio,
             cleanRoomP2PRatio,
             cleanRoomDisallowedFilesTouched: disallowedFiles,
-            replayDerivedOutcome: replayResult.derivedOutcome,
+            replayDerivedOutcome: replayResult.terminalOutcome,
             fourfoldPredicates: fourfold,
           },
         },

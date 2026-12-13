@@ -14,6 +14,7 @@ import { SettableClock, SystemClock } from "../../src/ports/clock.port.js";
 import { createAndActivateContract } from "../application/test-helpers.js";
 import { REPLAY_BLOCKED_UNCERTAIN_PRIOR_ATTEMPT, WorkerRuntime } from "../../src/application/worker-runtime.js";
 import { LeaseLostError } from "../../src/domain/errors.js";
+import { resolveGitPath } from "../../src/adapters/workspace/git-artifact-exporter.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -37,15 +38,15 @@ describe("Milestone 2.20 — End-to-End Durable Agent Workflow", () => {
     fs.mkdirSync(repoFixtureDir, { recursive: true });
 
     // Initialize git repo in fixtureDir for git-based operations and artifact tracking
-    await execFileAsync("git", ["init"], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["config", "user.name", "Emerald Agent"], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["config", "user.email", "agent@emerald.fabric"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["init"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.name", "Emerald Agent"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.email", "agent@emerald.fabric"], { cwd: repoFixtureDir });
 
     fs.writeFileSync(path.join(repoFixtureDir, "README.md"), "# Emerald Agent Fabric\nDurable Agent Infrastructure\n", "utf8");
     fs.writeFileSync(path.join(repoFixtureDir, "config.json"), JSON.stringify({ version: "1.0", enabled: true }), "utf8");
 
-    await execFileAsync("git", ["add", "README.md", "config.json"], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["commit", "-m", "Initial baseline commit"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["add", "README.md", "config.json"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["commit", "-m", "Initial baseline commit"], { cwd: repoFixtureDir });
 
     cli = new EmeraldCli();
   });
@@ -551,7 +552,7 @@ describe("Milestone 2.20 — End-to-End Durable Agent Workflow", () => {
 
     const inspectRes = await json(["inspect", "--db", dbPath, "--run-id", runId!]);
     expect(inspectRes.status).toBe("FAILED");
-    expect(inspectRes.error?.code).toBe("VERIFICATION_FAILED");
+        expect(inspectRes.error?.code).toBe("VERIFICATION_FAILED_REPAIR_EXHAUSTED");
 
     const eventTypes = inspectRes.events.map((e: { eventType: string }) => e.eventType);
     expect(eventTypes).toContain("verification.completed");

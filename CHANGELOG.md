@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Kernel guardrail pipeline with canonical rule order, fail-closed error/missing/duplicate
+  handling, full violation collection, and hash-sealed reports. Trace replay, diff, and
+  scorecard now execute the seven rules through the same kernel engine.
+- `test:smoke` fast gate covering domain, evidence, frontend, and kernel tests.
+- Kernel/wiring tests for pass, multi-violation, throw, missing rule, duplicate rule,
+  determinism, canonical order, and invalid input.
+- Harness-boundary `GuardrailEvaluationResultSchema` (Zod) that validates the kernel
+  result before the CLI/CI trusts it, plus a valid 7/7 trace fixture and valid/invalid
+  CLI coverage for `emerald eval guardrails`.
+- Production build now compiles all 355 modules (previously a 201-module fragment);
+  fixed the 19 production type errors, and `npm run typecheck` is a zero-baseline
+  production gate.
+- `test:smoke` now includes the CLI suite (978 tests). CI runs build, production
+  typecheck, smoke, and the guardrail acceptance check instead of the legacy
+  diagnostic baseline.
+
 ## [0.3.0] - 2026-11-26
 
 Emerald adds a deterministic offline trace replay harness, hardened model gateway governance, trace diffing and scorecard evaluation, and a read-only trace workbench in `apps/web`.

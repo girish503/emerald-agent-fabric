@@ -331,7 +331,6 @@ export function computePartitionSnapshotHash(partition: Omit<PartitionSnapshot, 
  */
 export function computeQuorumDecisionHash(decision: Omit<QuorumDecision, "hash">): string {
   const content = {
-    decisionId: decision.decisionId,
     agreementId: decision.agreementId,
     quorumPolicy: decision.quorumPolicy,
     requiredVotes: decision.requiredVotes,
@@ -344,7 +343,6 @@ export function computeQuorumDecisionHash(decision: Omit<QuorumDecision, "hash">
     staleVotesRejected: decision.staleVotesRejected,
     byzantineVotesExcluded: decision.byzantineVotesExcluded,
     decision: decision.decision,
-    timestamp: decision.timestamp,
   };
   return sha256Hex(canonicalJsonStringify(content));
 }

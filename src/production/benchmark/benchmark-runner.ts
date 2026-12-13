@@ -32,6 +32,7 @@ import { CrossHarnessGateway } from "../../application/cross-harness-gateway.js"
 import { ProductionVerifier } from "../../verification/production-verifier.js";
 import { ProductionReplayEngine } from "../../evidence/production-replay-engine.js";
 import { createProductionConfig } from "../../config/production-config.js";
+import { resolveGitPath } from "../../adapters/workspace/git-artifact-exporter.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -65,9 +66,9 @@ export class BenchmarkRunner {
 
     try {
       // 1. Initialize local git repository
-      await execFileAsync("git", ["init"], { cwd: workspaceDir });
-      await execFileAsync("git", ["config", "user.name", "EmeraldBenchmark"], { cwd: workspaceDir });
-      await execFileAsync("git", ["config", "user.email", "benchmark@emerald.local"], { cwd: workspaceDir });
+      await execFileAsync(resolveGitPath(), ["init"], { cwd: workspaceDir });
+      await execFileAsync(resolveGitPath(), ["config", "user.name", "EmeraldBenchmark"], { cwd: workspaceDir });
+      await execFileAsync(resolveGitPath(), ["config", "user.email", "benchmark@emerald.local"], { cwd: workspaceDir });
 
       // 2. Write initial source and test files
       const sourcePath = path.resolve(workspaceDir, task.sourceFile);
@@ -83,8 +84,8 @@ export class BenchmarkRunner {
         }
       }
 
-      await execFileAsync("git", ["add", "."], { cwd: workspaceDir });
-      await execFileAsync("git", ["commit", "-m", "Initial benchmark fixture"], { cwd: workspaceDir });
+      await execFileAsync(resolveGitPath(), ["add", "."], { cwd: workspaceDir });
+      await execFileAsync(resolveGitPath(), ["commit", "-m", "Initial benchmark fixture"], { cwd: workspaceDir });
 
       // 3. Confirm baseline failure (bug reproduces)
       let baselineFailed = false;
@@ -180,7 +181,7 @@ export class BenchmarkRunner {
       mutationApplied = true;
     }
 
-    const { stdout: diff } = await execFileAsync("git", ["diff"], { cwd: workspaceDir });
+    const { stdout: diff } = await execFileAsync(resolveGitPath(), ["diff"], { cwd: workspaceDir });
 
     // Test execution
     let testPassed = false;
@@ -302,7 +303,7 @@ export class BenchmarkRunner {
       );
     }
 
-    const { stdout: diff } = await execFileAsync("git", ["diff"], { cwd: workspaceDir });
+    const { stdout: diff } = await execFileAsync(resolveGitPath(), ["diff"], { cwd: workspaceDir });
 
     // Deterministic Replay: 3 sweeps required by Section 14
     let replayVerified = false;
@@ -420,7 +421,7 @@ export class BenchmarkRunner {
       );
     }
 
-    const { stdout: diff } = await execFileAsync("git", ["diff"], { cwd: workspaceDir });
+    const { stdout: diff } = await execFileAsync(resolveGitPath(), ["diff"], { cwd: workspaceDir });
 
     let replayVerified = false;
     if (outcome.verification.verified) {
@@ -558,7 +559,7 @@ export class BenchmarkRunner {
       );
     }
 
-    const { stdout: diff } = await execFileAsync("git", ["diff"], { cwd: workspaceDir });
+    const { stdout: diff } = await execFileAsync(resolveGitPath(), ["diff"], { cwd: workspaceDir });
 
     let replayVerified = false;
     if (outcome.verification.verified) {
@@ -700,7 +701,7 @@ export class BenchmarkRunner {
       );
     }
 
-    const { stdout: diff } = await execFileAsync("git", ["diff"], { cwd: workspaceDir });
+    const { stdout: diff } = await execFileAsync(resolveGitPath(), ["diff"], { cwd: workspaceDir });
 
     let replayVerified = false;
     if (outcome.verification.verified) {
@@ -845,7 +846,7 @@ export class BenchmarkRunner {
       );
     }
 
-    const { stdout: diff } = await execFileAsync("git", ["diff"], { cwd: workspaceDir });
+    const { stdout: diff } = await execFileAsync(resolveGitPath(), ["diff"], { cwd: workspaceDir });
 
     let replayVerified = false;
     if (outcome.verification.verified) {
@@ -936,7 +937,7 @@ export class BenchmarkRunner {
     const fixedCode = this.getHumanReferenceCode(task);
     fs.writeFileSync(path.resolve(workspaceDir, task.sourceFile), fixedCode, "utf8");
 
-    const { stdout: diff } = await execFileAsync("git", ["diff"], { cwd: workspaceDir });
+    const { stdout: diff } = await execFileAsync(resolveGitPath(), ["diff"], { cwd: workspaceDir });
 
     let testPassed = false;
     try {

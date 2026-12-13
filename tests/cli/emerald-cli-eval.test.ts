@@ -15,11 +15,39 @@ describe("CLI: emerald eval command suite", () => {
     expect(jsonRes.exitCode).toBe(0);
     const parsed = JSON.parse(jsonRes.output);
     expect(parsed.G1_STRUCTURED_JSON).toBeDefined();
-    expect(parsed.G2_REPO_NAVIGATION).toBeDefined();
-  });
+        expect(parsed.G2_REPO_NAVIGATION).toBeDefined();
+      });
 
-  it("inspects capability evidence across models", async () => {
-    const textRes = await cli.run(["eval", "inspect-evidence", "--model", "qwen2.5-coder:1.5b"]);
+      it("accepts the valid guardrail fixture with 7/7 and exit 0", async () => {
+        const textRes = await cli.run(["eval", "guardrails", "tests/fixtures/trace-valid.json"]);
+        expect(textRes.exitCode).toBe(0);
+        expect(textRes.output).toContain("Status: PASS");
+        expect(textRes.output).toContain("Checks: 7/7");
+        expect(textRes.output).toContain("Report hash:");
+
+        const jsonRes = await cli.run([
+          "eval",
+          "guardrails",
+          "tests/fixtures/trace-valid.json",
+          "--json",
+        ]);
+        expect(jsonRes.exitCode).toBe(0);
+        const parsed = JSON.parse(jsonRes.output);
+        expect(parsed.passed).toBe(true);
+        expect(parsed.checksPassed).toBe(7);
+        expect(parsed.checks).toHaveLength(7);
+      });
+
+      it("rejects the invalid guardrail fixture with exit 1 and schema violations", async () => {
+        const res = await cli.run(["eval", "guardrails", "tests/fixtures/trace-invalid.json"]);
+        expect(res.exitCode).toBe(1);
+        expect(res.output).toContain("Status: FAIL");
+        expect(res.output).toContain("schema_valid");
+        expect(res.output).toContain("Required at traceId");
+      });
+
+      it("inspects capability evidence across models", async () => {
+        const textRes = await cli.run(["eval", "inspect-evidence", "--model", "qwen2.5-coder:1.5b"]);
     expect(textRes.exitCode).toBe(0);
     expect(textRes.output).toContain("qwen2.5-coder:1.5b");
     expect(textRes.output).toContain("[PASSED]"); // G1 is passed

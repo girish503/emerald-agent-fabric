@@ -78,7 +78,12 @@ import {
 } from "../../domain/errors.js";
 import type { TenantLaunchGate } from "../../ports/tenant-launch-coordinator.port.js";
 import type { EmeraldLifecycleTelemetry } from "../../application/observability-instrumentation.js";
-import { AnyActionEvent, AnyAttemptEvent, DomainEvent, ModelInferenceTelemetryPayload } from "../../domain/events.js";
+import {
+  AnyActionEvent,
+  AnyAttemptEvent,
+  DomainEvent,
+  ModelInferenceTelemetryPayload,
+} from "../../domain/events.js";
 import {
   MutationIntent,
   MutationLifecycleStatus,
@@ -151,7 +156,9 @@ interface DbRouterSubmissionRow {
   created_at: string;
 }
 
-function mapRouterSubmissionRow(row: DbRouterSubmissionRow): RouterSubmissionRecord {
+function mapRouterSubmissionRow(
+  row: DbRouterSubmissionRow,
+): RouterSubmissionRecord {
   return {
     submissionKey: row.submission_key,
     taskId: row.task_id,
@@ -160,7 +167,6 @@ function mapRouterSubmissionRow(row: DbRouterSubmissionRow): RouterSubmissionRec
     createdAt: row.created_at,
   };
 }
-
 
 interface DbTaskRow {
   task_id: string;
@@ -373,7 +379,9 @@ function mapRunRollbackRow(row: DbRunRollbackRow): RunRollback {
   };
 }
 
-function mapPathRollbackProgressRow(row: DbPathRollbackProgressRow): PathRollbackProgress {
+function mapPathRollbackProgressRow(
+  row: DbPathRollbackProgressRow,
+): PathRollbackProgress {
   return {
     runId: row.run_id,
     relativePath: row.relative_path,
@@ -413,25 +421,36 @@ function mapCheckpointRow(row: DbCheckpointRow): MissionCheckpoint {
 
 export const MAX_PERSISTED_PAYLOAD_BYTES = 1024 * 1024; // 1 MB boundary
 
-function serializeBoundedPayload(val: unknown, fieldName: string): string | null {
+function serializeBoundedPayload(
+  val: unknown,
+  fieldName: string,
+): string | null {
   if (val === null || val === undefined) return null;
   const redacted = redactSensitiveData(val);
   const json = JSON.stringify(redacted);
   const byteLength = Buffer.byteLength(json, "utf8");
   if (byteLength > MAX_PERSISTED_PAYLOAD_BYTES) {
-    throw new PayloadLimitExceededError(fieldName, byteLength, MAX_PERSISTED_PAYLOAD_BYTES);
+    throw new PayloadLimitExceededError(
+      fieldName,
+      byteLength,
+      MAX_PERSISTED_PAYLOAD_BYTES,
+    );
   }
   return json;
 }
 
-function mapActionRowToSnapshot(row: DbActionRow, db?: DatabaseSync): ActionSnapshot {
+function mapActionRowToSnapshot(
+  row: DbActionRow,
+  db?: DatabaseSync,
+): ActionSnapshot {
   if (db) {
     const contractStmt = db.prepare(
-      `SELECT content_hash FROM mission_contracts WHERE contract_id = ? AND version = ?`
+      `SELECT content_hash FROM mission_contracts WHERE contract_id = ? AND version = ?`,
     );
-    const contractRow = contractStmt.get(row.contract_id, row.contract_version) as
-      | { content_hash: string }
-      | undefined;
+    const contractRow = contractStmt.get(
+      row.contract_id,
+      row.contract_version,
+    ) as { content_hash: string } | undefined;
 
     if (!contractRow) {
       throw new InvalidActionError(row.action_id, [
@@ -439,11 +458,13 @@ function mapActionRowToSnapshot(row: DbActionRow, db?: DatabaseSync): ActionSnap
       ]);
     }
 
-    if (contractRow.content_hash.toLowerCase() !== row.contract_hash.toLowerCase()) {
+    if (
+      contractRow.content_hash.toLowerCase() !== row.contract_hash.toLowerCase()
+    ) {
       throw new ContractIntegrityError(
         row.run_id,
         row.contract_hash,
-        contractRow.content_hash
+        contractRow.content_hash,
       );
     }
   }
@@ -468,8 +489,10 @@ function mapActionRowToSnapshot(row: DbActionRow, db?: DatabaseSync): ActionSnap
     status: row.status as ActionStatus,
     activeAttemptNumber: row.active_attempt_number,
     totalAttempts: row.total_attempts,
-    resultPayload: row.result_payload !== null ? JSON.parse(row.result_payload) : null,
-    errorPayload: row.error_payload !== null ? JSON.parse(row.error_payload) : null,
+    resultPayload:
+      row.result_payload !== null ? JSON.parse(row.result_payload) : null,
+    errorPayload:
+      row.error_payload !== null ? JSON.parse(row.error_payload) : null,
     updatedAt: row.updated_at,
     completedAt: row.completed_at,
   };
@@ -492,16 +515,18 @@ function mapAttemptRowToSnapshot(row: DbAttemptRow): AttemptSnapshot {
     completedAt: row.completed_at,
     durationMs: row.duration_ms,
     exitCode: row.exit_code,
-    outputPayload: row.output_payload !== null ? JSON.parse(row.output_payload) : null,
-    errorPayload: row.error_payload !== null ? JSON.parse(row.error_payload) : null,
+    outputPayload:
+      row.output_payload !== null ? JSON.parse(row.output_payload) : null,
+    errorPayload:
+      row.error_payload !== null ? JSON.parse(row.error_payload) : null,
     evidenceIds: JSON.parse(row.evidence_ids ?? "[]"),
-    providerMetadata: row.provider_metadata !== null ? JSON.parse(row.provider_metadata) : null,
+    providerMetadata:
+      row.provider_metadata !== null ? JSON.parse(row.provider_metadata) : null,
   };
 
   validateAttemptInvariants(snapshot);
   return snapshot;
 }
-
 
 function mapRunRowToSnapshot(row: DbRunRow, db?: DatabaseSync): RunSnapshot {
   let contractBinding: ContractBinding | null = null;
@@ -525,7 +550,10 @@ function mapRunRowToSnapshot(row: DbRunRow, db?: DatabaseSync): RunSnapshot {
       ]);
     }
 
-    if (typeof row.contract_hash !== "string" || !/^[0-9a-f]{64}$/.test(row.contract_hash)) {
+    if (
+      typeof row.contract_hash !== "string" ||
+      !/^[0-9a-f]{64}$/.test(row.contract_hash)
+    ) {
       throw new InvalidRunError(row.run_id, [
         `Invalid contract_hash in database: expected 64 lowercase hexadecimal characters, received '${String(row.contract_hash)}'.`,
       ]);
@@ -540,11 +568,12 @@ function mapRunRowToSnapshot(row: DbRunRow, db?: DatabaseSync): RunSnapshot {
     // Content Hash Integrity Check (Requirement 9)
     if (db) {
       const contractStmt = db.prepare(
-        `SELECT * FROM mission_contracts WHERE contract_id = ? AND version = ?`
+        `SELECT * FROM mission_contracts WHERE contract_id = ? AND version = ?`,
       );
-      const contractRow = contractStmt.get(row.contract_id, row.contract_version) as
-        | DbMissionContractRow
-        | undefined;
+      const contractRow = contractStmt.get(
+        row.contract_id,
+        row.contract_version,
+      ) as DbMissionContractRow | undefined;
 
       if (!contractRow) {
         throw new InvalidRunError(row.run_id, [
@@ -556,11 +585,13 @@ function mapRunRowToSnapshot(row: DbRunRow, db?: DatabaseSync): RunSnapshot {
       // reconstituteMissionContract verifies that computed hash matches contractRow.content_hash
       const contract = mapRowToMissionContract(contractRow);
 
-      if (contract.contentHash.toLowerCase() !== row.contract_hash.toLowerCase()) {
+      if (
+        contract.contentHash.toLowerCase() !== row.contract_hash.toLowerCase()
+      ) {
         throw new ContractIntegrityError(
           row.run_id,
           row.contract_hash,
-          contract.contentHash
+          contract.contentHash,
         );
       }
     }
@@ -598,8 +629,10 @@ function mapRunRowToSnapshot(row: DbRunRow, db?: DatabaseSync): RunSnapshot {
     currentWorkerId: row.current_worker_id,
     leaseId: row.lease_id,
     leaseExpiresAt: row.lease_expires_at,
-    resultPayload: row.result_payload !== null ? JSON.parse(row.result_payload) : null,
-    errorPayload: row.error_payload !== null ? JSON.parse(row.error_payload) : null,
+    resultPayload:
+      row.result_payload !== null ? JSON.parse(row.result_payload) : null,
+    errorPayload:
+      row.error_payload !== null ? JSON.parse(row.error_payload) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     contractBinding,
@@ -642,7 +675,7 @@ function mapRowToMissionContract(row: DbMissionContractRow): MissionContract {
     parsedSpec = JSON.parse(row.canonical_spec);
   } catch {
     throw new InvalidMissionContractError(
-      `Corrupted canonical_spec JSON in database for contract '${row.contract_id}' v${row.version}`
+      `Corrupted canonical_spec JSON in database for contract '${row.contract_id}' v${row.version}`,
     );
   }
 
@@ -658,7 +691,7 @@ function mapRowToMissionContract(row: DbMissionContractRow): MissionContract {
   return reconstituteMissionContract(
     parsedSpec as MissionContractSpec,
     row.content_hash,
-    lifecycle
+    lifecycle,
   );
 }
 
@@ -691,22 +724,27 @@ export function defaultIsProcessAlive(pid: number): boolean {
   }
 }
 
-export class SqliteStorageTransaction implements StorageTransaction, MutationIntentStorePort {
+export class SqliteStorageTransaction
+  implements StorageTransaction, MutationIntentStorePort
+{
   private readonly db: DatabaseSync;
   private readonly isProcessAlive: (pid: number) => boolean;
+  private readonly now: () => number;
 
   constructor(
     db: DatabaseSync,
-    isProcessAlive: (pid: number) => boolean = defaultIsProcessAlive
+    isProcessAlive: (pid: number) => boolean = defaultIsProcessAlive,
+    now: () => number = Date.now,
   ) {
     this.db = db;
     this.isProcessAlive = isProcessAlive;
+    this.now = now;
   }
 
   insertTask(task: TaskRecord): void {
     const stmt = this.db.prepare(
       `INSERT INTO tasks (task_id, title, description, input_payload, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?)`,
     );
     stmt.run(
       task.taskId,
@@ -714,7 +752,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       task.description,
       JSON.stringify(task.inputPayload),
       task.createdAt,
-      task.updatedAt
+      task.updatedAt,
     );
   }
 
@@ -736,7 +774,10 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     return new SqliteTaskStore(this.db).listTasks(options);
   }
 
-  getTaskById(taskId: string, tenantId: string): import("../../transport/http/api-contracts.js").TaskSummary | null {
+  getTaskById(
+    taskId: string,
+    tenantId: string,
+  ): import("../../transport/http/api-contracts.js").TaskSummary | null {
     return new SqliteTaskStore(this.db).getTaskById(taskId, tenantId);
   }
 
@@ -748,9 +789,15 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     this.db
       .prepare(
         `INSERT INTO task_relations (child_task_id, parent_task_id, depth, ordinal, created_at)
-         VALUES (?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?)`,
       )
-      .run(relation.childTaskId, relation.parentTaskId, relation.depth, relation.ordinal, relation.createdAt);
+      .run(
+        relation.childTaskId,
+        relation.parentTaskId,
+        relation.depth,
+        relation.ordinal,
+        relation.createdAt,
+      );
   }
 
   getTaskRelation(childTaskId: string): TaskRelationRecord | null {
@@ -762,39 +809,53 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   listChildTaskRelations(parentTaskId: string): readonly TaskRelationRecord[] {
     const rows = this.db
-      .prepare(`SELECT * FROM task_relations WHERE parent_task_id = ? ORDER BY ordinal ASC, child_task_id ASC`)
+      .prepare(
+        `SELECT * FROM task_relations WHERE parent_task_id = ? ORDER BY ordinal ASC, child_task_id ASC`,
+      )
       .all(parentTaskId) as unknown as DbTaskRelationRow[];
     return rows.map(mapTaskRelationRow);
   }
 
-  insertTaskDependencies(childTaskId: string, parentTaskIds: readonly string[], createdAt: string): void {
+  insertTaskDependencies(
+    childTaskId: string,
+    parentTaskIds: readonly string[],
+    createdAt: string,
+  ): void {
     const seen = new Set<string>();
     for (const parentId of parentTaskIds) {
       if (parentId === childTaskId) {
         throw new Error(`Self-dependency rejected for task '${childTaskId}'`);
       }
       if (seen.has(parentId)) {
-        throw new Error(`Duplicate dependency '${parentId}' rejected for task '${childTaskId}'`);
+        throw new Error(
+          `Duplicate dependency '${parentId}' rejected for task '${childTaskId}'`,
+        );
       }
       seen.add(parentId);
     }
     const existingDep = this.db
-      .prepare(`SELECT 1 FROM task_dependencies WHERE child_task_id = ? LIMIT 1`)
+      .prepare(
+        `SELECT 1 FROM task_dependencies WHERE child_task_id = ? LIMIT 1`,
+      )
       .get(childTaskId);
     if (existingDep) {
-      throw new Error(`Dependencies for task '${childTaskId}' are immutable once recorded`);
+      throw new Error(
+        `Dependencies for task '${childTaskId}' are immutable once recorded`,
+      );
     }
     const nonCreatedRun = this.db
-      .prepare(`SELECT status FROM runs WHERE task_id = ? AND status <> 'CREATED' LIMIT 1`)
+      .prepare(
+        `SELECT status FROM runs WHERE task_id = ? AND status <> 'CREATED' LIMIT 1`,
+      )
       .get(childTaskId) as { status: string } | undefined;
     if (nonCreatedRun) {
       throw new Error(
-        `Cannot mutate dependencies for task '${childTaskId}' while run is in status '${nonCreatedRun.status}'`
+        `Cannot mutate dependencies for task '${childTaskId}' while run is in status '${nonCreatedRun.status}'`,
       );
     }
     const stmt = this.db.prepare(
       `INSERT INTO task_dependencies (child_task_id, parent_task_id, ordinal, created_at)
-       VALUES (?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?)`,
     );
     for (let i = 0; i < parentTaskIds.length; i++) {
       stmt.run(childTaskId, parentTaskIds[i]!, i, createdAt);
@@ -807,7 +868,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         `SELECT child_task_id, parent_task_id, ordinal, created_at
            FROM task_dependencies
           WHERE child_task_id = ?
-          ORDER BY ordinal ASC, parent_task_id ASC`
+          ORDER BY ordinal ASC, parent_task_id ASC`,
       )
       .all(childTaskId) as unknown as Array<{
       child_task_id: string;
@@ -829,7 +890,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         `SELECT child_task_id
            FROM task_dependencies
           WHERE parent_task_id = ?
-          ORDER BY ordinal ASC, child_task_id ASC`
+          ORDER BY ordinal ASC, child_task_id ASC`,
       )
       .all(parentTaskId) as unknown as Array<{ child_task_id: string }>;
     return rows.map((r) => r.child_task_id);
@@ -839,18 +900,20 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     this.db
       .prepare(
         `INSERT INTO router_submissions (submission_key, task_id, run_id, request_hash, created_at)
-         VALUES (?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?)`,
       )
       .run(
         submission.submissionKey,
         submission.taskId,
         submission.runId,
         submission.requestHash,
-        submission.createdAt
+        submission.createdAt,
       );
   }
 
-  getRouterSubmissionByKey(submissionKey: string): RouterSubmissionRecord | null {
+  getRouterSubmissionByKey(
+    submissionKey: string,
+  ): RouterSubmissionRecord | null {
     const row = this.db
       .prepare(`SELECT * FROM router_submissions WHERE submission_key = ?`)
       .get(submissionKey) as DbRouterSubmissionRow | undefined;
@@ -868,7 +931,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     if (statuses.length === 0) return 0;
     const placeholders = statuses.map(() => "?").join(", ");
     const row = this.db
-      .prepare(`SELECT COUNT(*) AS n FROM runs WHERE status IN (${placeholders})`)
+      .prepare(
+        `SELECT COUNT(*) AS n FROM runs WHERE status IN (${placeholders})`,
+      )
       .get(...statuses) as { n: number };
     return Number(row.n);
   }
@@ -883,7 +948,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
            JOIN runs r ON r.run_id = s.run_id
            LEFT JOIN task_relations rel ON rel.child_task_id = s.task_id
           WHERE r.status = 'CREATED'
-          ORDER BY depth ASC, ordinal ASC, s.created_at ASC, s.task_id ASC`
+          ORDER BY depth ASC, ordinal ASC, s.created_at ASC, s.task_id ASC`,
       )
       .all() as unknown as Array<{
       task_id: string;
@@ -922,8 +987,14 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const maxOutputBytes = snapshot.maxOutputBytes ?? null;
 
     if (
-      (contractId !== null || contractVersion !== null || contractHash !== null || maxOutputBytes !== null) &&
-      (contractId === null || contractVersion === null || contractHash === null || maxOutputBytes === null)
+      (contractId !== null ||
+        contractVersion !== null ||
+        contractHash !== null ||
+        maxOutputBytes !== null) &&
+      (contractId === null ||
+        contractVersion === null ||
+        contractHash === null ||
+        maxOutputBytes === null)
     ) {
       throw new InvalidRunError(snapshot.runId, [
         "Cannot persist partial contract binding: all 4 governance columns must be non-null for governed runs, or all null for legacy runs.",
@@ -936,7 +1007,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
          lease_id, lease_expires_at, attempt_count, max_attempts, timeout_ms,
          result_payload, error_payload, version, created_at, updated_at,
          contract_id, contract_version, contract_hash, max_output_bytes
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     stmt.run(
@@ -950,15 +1021,19 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       snapshot.attemptCount,
       snapshot.maxAttempts,
       snapshot.timeoutMs,
-      snapshot.resultPayload !== null ? JSON.stringify(snapshot.resultPayload) : null,
-      snapshot.errorPayload !== null ? JSON.stringify(snapshot.errorPayload) : null,
+      snapshot.resultPayload !== null
+        ? JSON.stringify(snapshot.resultPayload)
+        : null,
+      snapshot.errorPayload !== null
+        ? JSON.stringify(snapshot.errorPayload)
+        : null,
       snapshot.version,
       snapshot.createdAt,
       snapshot.updatedAt,
       contractId,
       contractVersion,
       contractHash,
-      maxOutputBytes
+      maxOutputBytes,
     );
 
     return this.appendEvent(event);
@@ -969,7 +1044,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     expectedVersion: number,
     nextSnapshot: RunSnapshot,
     event: DomainEvent,
-    fencing?: LeaseFencingCheck
+    fencing?: LeaseFencingCheck,
   ): PersistedEvent {
     let result: { changes: number };
 
@@ -979,8 +1054,14 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const maxOutputBytes = nextSnapshot.maxOutputBytes ?? null;
 
     if (
-      (contractId !== null || contractVersion !== null || contractHash !== null || maxOutputBytes !== null) &&
-      (contractId === null || contractVersion === null || contractHash === null || maxOutputBytes === null)
+      (contractId !== null ||
+        contractVersion !== null ||
+        contractHash !== null ||
+        maxOutputBytes !== null) &&
+      (contractId === null ||
+        contractVersion === null ||
+        contractHash === null ||
+        maxOutputBytes === null)
     ) {
       throw new InvalidRunError(nextSnapshot.runId, [
         "Cannot persist partial contract binding: all 4 governance columns must be non-null for governed runs, or all null for legacy runs.",
@@ -993,7 +1074,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
            status = ?, current_worker_id = ?, lease_id = ?, lease_expires_at = ?,
            attempt_count = ?, max_attempts = ?, timeout_ms = ?, result_payload = ?,
            error_payload = ?, version = ?, updated_at = ?
-         WHERE run_id = ? AND version = ? AND lease_id = ? AND current_worker_id = ?`
+         WHERE run_id = ? AND version = ? AND lease_id = ? AND current_worker_id = ?`,
       );
       result = stmt.run(
         nextSnapshot.status,
@@ -1003,14 +1084,18 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         nextSnapshot.attemptCount,
         nextSnapshot.maxAttempts,
         nextSnapshot.timeoutMs,
-        nextSnapshot.resultPayload !== null ? JSON.stringify(nextSnapshot.resultPayload) : null,
-        nextSnapshot.errorPayload !== null ? JSON.stringify(nextSnapshot.errorPayload) : null,
+        nextSnapshot.resultPayload !== null
+          ? JSON.stringify(nextSnapshot.resultPayload)
+          : null,
+        nextSnapshot.errorPayload !== null
+          ? JSON.stringify(nextSnapshot.errorPayload)
+          : null,
         nextSnapshot.version,
         nextSnapshot.updatedAt,
         runId,
         expectedVersion,
         fencing.leaseId,
-        fencing.workerId
+        fencing.workerId,
       ) as { changes: number };
     } else {
       const stmt = this.db.prepare(
@@ -1018,7 +1103,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
            status = ?, current_worker_id = ?, lease_id = ?, lease_expires_at = ?,
            attempt_count = ?, max_attempts = ?, timeout_ms = ?, result_payload = ?,
            error_payload = ?, version = ?, updated_at = ?
-         WHERE run_id = ? AND version = ?`
+         WHERE run_id = ? AND version = ?`,
       );
       result = stmt.run(
         nextSnapshot.status,
@@ -1028,25 +1113,41 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         nextSnapshot.attemptCount,
         nextSnapshot.maxAttempts,
         nextSnapshot.timeoutMs,
-        nextSnapshot.resultPayload !== null ? JSON.stringify(nextSnapshot.resultPayload) : null,
-        nextSnapshot.errorPayload !== null ? JSON.stringify(nextSnapshot.errorPayload) : null,
+        nextSnapshot.resultPayload !== null
+          ? JSON.stringify(nextSnapshot.resultPayload)
+          : null,
+        nextSnapshot.errorPayload !== null
+          ? JSON.stringify(nextSnapshot.errorPayload)
+          : null,
         nextSnapshot.version,
         nextSnapshot.updatedAt,
         runId,
-        expectedVersion
+        expectedVersion,
       ) as { changes: number };
     }
 
     if (result.changes === 0) {
       // Diagnostic inspection of failure reason
-      const checkStmt = this.db.prepare(`SELECT version, lease_id, current_worker_id FROM runs WHERE run_id = ?`);
-      const row = checkStmt.get(runId) as { version: number; lease_id: string | null; current_worker_id: string | null } | undefined;
+      const checkStmt = this.db.prepare(
+        `SELECT version, lease_id, current_worker_id FROM runs WHERE run_id = ?`,
+      );
+      const row = checkStmt.get(runId) as
+        | {
+            version: number;
+            lease_id: string | null;
+            current_worker_id: string | null;
+          }
+        | undefined;
 
       if (!row) {
         throw new Error(`Run '${runId}' not found`);
       }
 
-      if (fencing && (row.lease_id !== fencing.leaseId || row.current_worker_id !== fencing.workerId)) {
+      if (
+        fencing &&
+        (row.lease_id !== fencing.leaseId ||
+          row.current_worker_id !== fencing.workerId)
+      ) {
         throw new LeaseLostError(runId, fencing.leaseId, row.lease_id);
       }
 
@@ -1054,7 +1155,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         throw new VersionConflictError(runId, expectedVersion, row.version);
       }
 
-      throw new Error(`Optimistic update failed unexpectedly for run '${runId}'`);
+      throw new Error(
+        `Optimistic update failed unexpectedly for run '${runId}'`,
+      );
     }
 
     return this.appendEvent(event);
@@ -1075,7 +1178,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
   }
 
   getRunByIdempotencyKey(key: string): RunSnapshot | null {
-    const stmt = this.db.prepare(`SELECT * FROM runs WHERE idempotency_key = ?`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM runs WHERE idempotency_key = ?`,
+    );
     const row = stmt.get(key) as DbRunRow | undefined;
     if (!row) return null;
     return mapRunRowToSnapshot(row, this.db);
@@ -1083,7 +1188,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   findQueuedRuns(limit: number = 10): readonly RunSnapshot[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM runs WHERE status = 'QUEUED' ORDER BY created_at ASC LIMIT ?`
+      `SELECT * FROM runs WHERE status = 'QUEUED' ORDER BY created_at ASC LIMIT ?`,
     );
     const rows = stmt.all(limit) as unknown as DbRunRow[];
     const result: RunSnapshot[] = [];
@@ -1091,6 +1196,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       try {
         result.push(mapRunRowToSnapshot(r, this.db));
       } catch {
+        // Defer contract reconstitution/integrity failure handling to claim/recovery transactions.
         result.push(mapRunRowToSnapshot(r, undefined));
       }
     }
@@ -1099,7 +1205,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   findExpiredRuns(nowIso: string): readonly RunSnapshot[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM runs WHERE status IN ('LEASED', 'RUNNING', 'VERIFYING') AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? ORDER BY lease_expires_at ASC`
+      `SELECT * FROM runs WHERE status IN ('LEASED', 'RUNNING', 'VERIFYING') AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? ORDER BY lease_expires_at ASC`,
     );
     const rows = stmt.all(nowIso) as unknown as DbRunRow[];
     const result: RunSnapshot[] = [];
@@ -1107,6 +1213,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       try {
         result.push(mapRunRowToSnapshot(r, this.db));
       } catch {
+        // Allow RunCoordinator.recoverExpiredRuns() to transition tampered/missing-contract runs to FAILED.
         result.push(mapRunRowToSnapshot(r, undefined));
       }
     }
@@ -1115,7 +1222,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   findRecoveringRuns(limit = 100): readonly RunSnapshot[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM runs WHERE status = 'RECOVERING' ORDER BY updated_at ASC LIMIT ?`
+      `SELECT * FROM runs WHERE status = 'RECOVERING' ORDER BY updated_at ASC LIMIT ?`,
     );
     const rows = stmt.all(limit) as unknown as DbRunRow[];
     const result: RunSnapshot[] = [];
@@ -1123,6 +1230,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       try {
         result.push(mapRunRowToSnapshot(r, this.db));
       } catch {
+        // Allow RunCoordinator.recoverExpiredRuns() to transition tampered/missing-contract runs to FAILED.
         result.push(mapRunRowToSnapshot(r, undefined));
       }
     }
@@ -1131,16 +1239,22 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   findRunIdForWorkspace(workspaceId: string): string | null {
     const stmt = this.db.prepare(
-      `SELECT run_id FROM run_events WHERE payload LIKE ? ORDER BY sequence DESC LIMIT 1`
+      `SELECT run_id FROM run_events WHERE payload LIKE ? ORDER BY sequence DESC LIMIT 1`,
     );
-    const row = stmt.get(`%"workspaceId":"${workspaceId}"%`) as { run_id: string } | undefined;
+    const row = stmt.get(`%"workspaceId":"${workspaceId}"%`) as
+      | { run_id: string }
+      | undefined;
     return row?.run_id ?? null;
   }
 
   appendEvent(event: DomainEvent, dedupToken?: string | null): PersistedEvent {
     if (dedupToken) {
-      const existingStmt = this.db.prepare(`SELECT * FROM run_events WHERE dedup_token = ?`);
-      const existingRow = existingStmt.get(dedupToken) as DbEventRow | undefined;
+      const existingStmt = this.db.prepare(
+        `SELECT * FROM run_events WHERE dedup_token = ?`,
+      );
+      const existingRow = existingStmt.get(dedupToken) as
+        | DbEventRow
+        | undefined;
       if (existingRow) {
         return mapEventRowToPersistedEvent(existingRow);
       }
@@ -1148,7 +1262,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
     // Calculate gapless sequence inside BEGIN IMMEDIATE transaction
     const seqStmt = this.db.prepare(
-      `SELECT COALESCE(MAX(sequence), 0) + 1 AS next_seq FROM run_events WHERE run_id = ?`
+      `SELECT COALESCE(MAX(sequence), 0) + 1 AS next_seq FROM run_events WHERE run_id = ?`,
     );
     const seqRow = seqStmt.get(event.runId) as { next_seq: number };
     const sequence = seqRow.next_seq;
@@ -1156,7 +1270,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const insertStmt = this.db.prepare(
       `INSERT INTO run_events (
          event_id, run_id, sequence, timestamp, event_type, schema_version, producer, payload, dedup_token
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     insertStmt.run(
@@ -1168,7 +1282,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       event.schemaVersion,
       event.producer,
       JSON.stringify(event.payload),
-      dedupToken ?? null
+      dedupToken ?? null,
     );
 
     return {
@@ -1184,14 +1298,16 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
   }
 
   getEventsForRun(runId: string): readonly PersistedEvent[] {
-    const stmt = this.db.prepare(`SELECT * FROM run_events WHERE run_id = ? ORDER BY sequence ASC`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM run_events WHERE run_id = ? ORDER BY sequence ASC`,
+    );
     const rows = stmt.all(runId) as unknown as DbEventRow[];
     return rows.map(mapEventRowToPersistedEvent);
   }
 
   getInferenceTelemetryForRun(
     runId: string,
-    options?: { tenantId?: string; limit?: number }
+    options?: { tenantId?: string; limit?: number },
   ): readonly PersistedEvent<ModelInferenceTelemetryPayload>[] {
     if (options?.tenantId) {
       const run = this.getRun(runId);
@@ -1200,7 +1316,10 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       }
       let runTenantId: string | undefined;
       if (run.contractBinding?.contractId) {
-        const contract = this.getContract(run.contractBinding.contractId, run.contractBinding.version);
+        const contract = this.getContract(
+          run.contractBinding.contractId,
+          run.contractBinding.version,
+        );
         runTenantId = contract?.spec?.policy?.tenantId;
       }
       if (runTenantId !== options.tenantId) {
@@ -1216,13 +1335,18 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       LIMIT ?
     `);
     const rows = stmt.all(runId, limit) as unknown as DbEventRow[];
-    return rows.map((r) => mapEventRowToPersistedEvent(r) as PersistedEvent<ModelInferenceTelemetryPayload>);
+    return rows.map(
+      (r) =>
+        mapEventRowToPersistedEvent(
+          r,
+        ) as PersistedEvent<ModelInferenceTelemetryPayload>,
+    );
   }
 
   insertWorker(worker: WorkerRecord): void {
     const stmt = this.db.prepare(
       `INSERT INTO workers (worker_id, hostname, pid, status, last_heartbeat_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?)`,
     );
     stmt.run(
       worker.workerId,
@@ -1230,7 +1354,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       worker.pid,
       worker.status,
       worker.lastHeartbeatAt,
-      worker.createdAt
+      worker.createdAt,
     );
   }
 
@@ -1249,14 +1373,16 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
   }
 
   updateWorkerHeartbeat(workerId: string, heartbeatAt: string): void {
-    const stmt = this.db.prepare(`UPDATE workers SET last_heartbeat_at = ? WHERE worker_id = ?`);
+    const stmt = this.db.prepare(
+      `UPDATE workers SET last_heartbeat_at = ? WHERE worker_id = ?`,
+    );
     stmt.run(heartbeatAt, workerId);
   }
 
   insertLease(lease: LeaseRecord): void {
     const stmt = this.db.prepare(
       `INSERT INTO leases (lease_id, run_id, worker_id, acquired_at, expires_at, released_at, state)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     stmt.run(
       lease.leaseId,
@@ -1265,7 +1391,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       lease.acquiredAt,
       lease.expiresAt,
       lease.releasedAt,
-      lease.state
+      lease.state,
     );
   }
 
@@ -1284,26 +1410,39 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     };
   }
 
-  updateLeaseState(leaseId: string, state: LeaseState, releasedAt?: string): void {
-    const stmt = this.db.prepare(`UPDATE leases SET state = ?, released_at = ? WHERE lease_id = ?`);
+  updateLeaseState(
+    leaseId: string,
+    state: LeaseState,
+    releasedAt?: string,
+  ): void {
+    const stmt = this.db.prepare(
+      `UPDATE leases SET state = ?, released_at = ? WHERE lease_id = ?`,
+    );
     stmt.run(state, releasedAt ?? null, leaseId);
   }
 
   updateLeaseExpiresAt(leaseId: string, expiresAt: string): void {
-    const stmt = this.db.prepare(`UPDATE leases SET expires_at = ? WHERE lease_id = ?`);
+    const stmt = this.db.prepare(
+      `UPDATE leases SET expires_at = ? WHERE lease_id = ?`,
+    );
     stmt.run(expiresAt, leaseId);
   }
 
   updateRunLeaseExpiresAt(runId: string, leaseExpiresAt: string): void {
-    const stmt = this.db.prepare(`UPDATE runs SET lease_expires_at = ? WHERE run_id = ?`);
+    const stmt = this.db.prepare(
+      `UPDATE runs SET lease_expires_at = ? WHERE run_id = ?`,
+    );
     stmt.run(leaseExpiresAt, runId);
   }
 
   insertContract(contract: MissionContract): void {
-    const existing = this.getContract(contract.spec.contractId, contract.spec.version);
+    const existing = this.getContract(
+      contract.spec.contractId,
+      contract.spec.version,
+    );
     if (existing) {
       throw new InvalidMissionContractError(
-        `Mission contract '${contract.spec.contractId}' version ${contract.spec.version} already exists.`
+        `Mission contract '${contract.spec.contractId}' version ${contract.spec.version} already exists.`,
       );
     }
 
@@ -1313,7 +1452,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       `INSERT INTO mission_contracts (
          contract_id, version, task_id, status, content_hash, canonical_spec,
          created_at, activated_at, revoked_at, revocation_reason
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     stmt.run(
@@ -1326,49 +1465,58 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       contract.lifecycle.createdAt,
       contract.lifecycle.activatedAt,
       contract.lifecycle.revokedAt,
-      contract.lifecycle.revocationReason
+      contract.lifecycle.revocationReason,
     );
   }
 
   getContract(contractId: string, version: number): MissionContract | null {
     const stmt = this.db.prepare(
-      `SELECT * FROM mission_contracts WHERE contract_id = ? AND version = ?`
+      `SELECT * FROM mission_contracts WHERE contract_id = ? AND version = ?`,
     );
-    const row = stmt.get(contractId, version) as DbMissionContractRow | undefined;
+    const row = stmt.get(contractId, version) as
+      | DbMissionContractRow
+      | undefined;
     if (!row) return null;
     return mapRowToMissionContract(row);
   }
 
   findContractsByHash(contentHash: string): readonly MissionContract[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM mission_contracts WHERE content_hash = ? ORDER BY version ASC`
+      `SELECT * FROM mission_contracts WHERE content_hash = ? ORDER BY version ASC`,
     );
     const rows = stmt.all(contentHash) as unknown as DbMissionContractRow[];
     return rows.map((row) => mapRowToMissionContract(row));
   }
 
-  findContractsByTaskId(taskId: string, status?: ContractStatus): readonly MissionContract[] {
+  findContractsByTaskId(
+    taskId: string,
+    status?: ContractStatus,
+  ): readonly MissionContract[] {
     let stmt;
     let rows: DbMissionContractRow[];
     if (status) {
       stmt = this.db.prepare(
-        `SELECT * FROM mission_contracts WHERE task_id = ? AND status = ? ORDER BY version ASC`
+        `SELECT * FROM mission_contracts WHERE task_id = ? AND status = ? ORDER BY version ASC`,
       );
       rows = stmt.all(taskId, status) as unknown as DbMissionContractRow[];
     } else {
       stmt = this.db.prepare(
-        `SELECT * FROM mission_contracts WHERE task_id = ? ORDER BY version ASC`
+        `SELECT * FROM mission_contracts WHERE task_id = ? ORDER BY version ASC`,
       );
       rows = stmt.all(taskId) as unknown as DbMissionContractRow[];
     }
     return rows.map((row) => mapRowToMissionContract(row));
   }
 
-  activateContract(contractId: string, version: number, activatedAt?: string): MissionContract {
+  activateContract(
+    contractId: string,
+    version: number,
+    activatedAt?: string,
+  ): MissionContract {
     const existing = this.getContract(contractId, version);
     if (!existing) {
       throw new InvalidMissionContractError(
-        `Cannot activate contract '${contractId}' v${version}: contract not found.`
+        `Cannot activate contract '${contractId}' v${version}: contract not found.`,
       );
     }
 
@@ -1377,18 +1525,18 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const stmt = this.db.prepare(
       `UPDATE mission_contracts
        SET status = ?, activated_at = ?
-       WHERE contract_id = ? AND version = ? AND status = 'DRAFT'`
+       WHERE contract_id = ? AND version = ? AND status = 'DRAFT'`,
     );
     const result = stmt.run(
       activated.lifecycle.status,
       activated.lifecycle.activatedAt,
       contractId,
-      version
+      version,
     );
 
     if (result.changes === 0) {
       throw new InvalidMissionContractError(
-        `Failed to activate contract '${contractId}' v${version}: status was modified concurrently.`
+        `Failed to activate contract '${contractId}' v${version}: status was modified concurrently.`,
       );
     }
 
@@ -1399,12 +1547,12 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     contractId: string,
     version: number,
     reason?: string,
-    revokedAt?: string
+    revokedAt?: string,
   ): MissionContract {
     const existing = this.getContract(contractId, version);
     if (!existing) {
       throw new InvalidMissionContractError(
-        `Cannot revoke contract '${contractId}' v${version}: contract not found.`
+        `Cannot revoke contract '${contractId}' v${version}: contract not found.`,
       );
     }
 
@@ -1413,19 +1561,19 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const stmt = this.db.prepare(
       `UPDATE mission_contracts
        SET status = ?, revoked_at = ?, revocation_reason = ?
-       WHERE contract_id = ? AND version = ? AND status = 'ACTIVE'`
+       WHERE contract_id = ? AND version = ? AND status = 'ACTIVE'`,
     );
     const result = stmt.run(
       revoked.lifecycle.status,
       revoked.lifecycle.revokedAt,
       revoked.lifecycle.revocationReason,
       contractId,
-      version
+      version,
     );
 
     if (result.changes === 0) {
       throw new InvalidMissionContractError(
-        `Failed to revoke contract '${contractId}' v${version}: status was modified concurrently.`
+        `Failed to revoke contract '${contractId}' v${version}: status was modified concurrently.`,
       );
     }
 
@@ -1436,7 +1584,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const stmt = this.db.prepare(
       `UPDATE mission_contracts
        SET status = ?, activated_at = ?, revoked_at = ?, revocation_reason = ?
-       WHERE contract_id = ? AND version = ? AND content_hash = ?`
+       WHERE contract_id = ? AND version = ? AND content_hash = ?`,
     );
     const result = stmt.run(
       contract.lifecycle.status,
@@ -1445,52 +1593,76 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       contract.lifecycle.revocationReason,
       contract.spec.contractId,
       contract.spec.version,
-      contract.contentHash
+      contract.contentHash,
     );
 
     if (result.changes === 0) {
       throw new InvalidMissionContractError(
-        `Failed to update lifecycle for contract '${contract.spec.contractId}' v${contract.spec.version}: contract not found or specification hash mismatch.`
+        `Failed to update lifecycle for contract '${contract.spec.contractId}' v${contract.spec.version}: contract not found or specification hash mismatch.`,
       );
     }
   }
 
-  private validateLeaseFencing(runId: string, fencing: LeaseFencingCheck): void {
-    const runStmt = this.db.prepare(`SELECT current_worker_id, lease_id FROM runs WHERE run_id = ?`);
-    const runRow = runStmt.get(runId) as { current_worker_id: string | null; lease_id: string | null } | undefined;
+  private validateLeaseFencing(
+    runId: string,
+    fencing: LeaseFencingCheck,
+  ): void {
+    const runStmt = this.db.prepare(
+      `SELECT current_worker_id, lease_id FROM runs WHERE run_id = ?`,
+    );
+    const runRow = runStmt.get(runId) as
+      | { current_worker_id: string | null; lease_id: string | null }
+      | undefined;
     if (!runRow) {
       throw new Error(`Run '${runId}' not found`);
     }
-    if (runRow.current_worker_id !== fencing.workerId || runRow.lease_id !== fencing.leaseId) {
+    if (
+      runRow.current_worker_id !== fencing.workerId ||
+      runRow.lease_id !== fencing.leaseId
+    ) {
       throw new LeaseLostError(runId, fencing.leaseId, runRow.lease_id);
     }
-    const leaseStmt = this.db.prepare(`SELECT state, expires_at FROM leases WHERE lease_id = ?`);
-    const leaseRow = leaseStmt.get(fencing.leaseId) as { state: string; expires_at: string } | undefined;
+    const leaseStmt = this.db.prepare(
+      `SELECT state, expires_at FROM leases WHERE lease_id = ?`,
+    );
+    const leaseRow = leaseStmt.get(fencing.leaseId) as
+      | { state: string; expires_at: string }
+      | undefined;
     if (leaseRow) {
       if (leaseRow.state !== "ACTIVE") {
         throw new LeaseLostError(runId, fencing.leaseId, runRow.lease_id);
       }
       if (fencing.nowIso && leaseRow.expires_at <= fencing.nowIso) {
-        throw new LeaseExpiredError(fencing.leaseId, leaseRow.expires_at, fencing.nowIso);
+        throw new LeaseExpiredError(
+          fencing.leaseId,
+          leaseRow.expires_at,
+          fencing.nowIso,
+        );
       }
     }
   }
 
   // Action Operations
-  insertAction(snapshot: ActionSnapshot, event: AnyActionEvent, fencing?: LeaseFencingCheck): PersistedEvent {
+  insertAction(
+    snapshot: ActionSnapshot,
+    event: AnyActionEvent,
+    fencing?: LeaseFencingCheck,
+  ): PersistedEvent {
     validateActionInvariants(snapshot);
 
     const runStmt = this.db.prepare(
-      `SELECT current_worker_id, lease_id, contract_id, contract_version, contract_hash, status FROM runs WHERE run_id = ?`
+      `SELECT current_worker_id, lease_id, contract_id, contract_version, contract_hash, status FROM runs WHERE run_id = ?`,
     );
-    const runRow = runStmt.get(snapshot.runId) as {
-      current_worker_id: string | null;
-      lease_id: string | null;
-      contract_id: string | null;
-      contract_version: number | null;
-      contract_hash: string | null;
-      status: string;
-    } | undefined;
+    const runRow = runStmt.get(snapshot.runId) as
+      | {
+          current_worker_id: string | null;
+          lease_id: string | null;
+          contract_id: string | null;
+          contract_version: number | null;
+          contract_hash: string | null;
+          status: string;
+        }
+      | undefined;
 
     if (!runRow) {
       throw new Error(`Run '${snapshot.runId}' not found`);
@@ -1502,17 +1674,18 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       runRow.contract_hash === null
     ) {
       throw new InvalidContractBindingError(
-        `Cannot create Action on legacy run '${snapshot.runId}': Action requires governed Run with active Mission Contract`
+        `Cannot create Action on legacy run '${snapshot.runId}': Action requires governed Run with active Mission Contract`,
       );
     }
 
     if (
       runRow.contract_id !== snapshot.contractBinding.contractId ||
       runRow.contract_version !== snapshot.contractBinding.version ||
-      runRow.contract_hash.toLowerCase() !== snapshot.contractBinding.contentHash.toLowerCase()
+      runRow.contract_hash.toLowerCase() !==
+        snapshot.contractBinding.contentHash.toLowerCase()
     ) {
       throw new InvalidContractBindingError(
-        `Action contract binding (${snapshot.contractBinding.contractId} v${snapshot.contractBinding.version}) does not match Run contract binding (${runRow.contract_id} v${runRow.contract_version})`
+        `Action contract binding (${snapshot.contractBinding.contractId} v${snapshot.contractBinding.version}) does not match Run contract binding (${runRow.contract_id} v${runRow.contract_version})`,
       );
     }
 
@@ -1521,7 +1694,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     }
 
     const seqStmt = this.db.prepare(
-      `SELECT COALESCE(MAX(sequence_number), 0) AS max_seq FROM actions WHERE run_id = ?`
+      `SELECT COALESCE(MAX(sequence_number), 0) AS max_seq FROM actions WHERE run_id = ?`,
     );
     const seqRow = seqStmt.get(snapshot.runId) as { max_seq: number };
     const expectedSeq = seqRow.max_seq + 1;
@@ -1531,9 +1704,18 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       ]);
     }
 
-    const serializedInput = serializeBoundedPayload(snapshot.inputPayload, "inputPayload")!;
-    const serializedResult = serializeBoundedPayload(snapshot.resultPayload, "resultPayload");
-    const serializedError = serializeBoundedPayload(snapshot.errorPayload, "errorPayload");
+    const serializedInput = serializeBoundedPayload(
+      snapshot.inputPayload,
+      "inputPayload",
+    )!;
+    const serializedResult = serializeBoundedPayload(
+      snapshot.resultPayload,
+      "resultPayload",
+    );
+    const serializedError = serializeBoundedPayload(
+      snapshot.errorPayload,
+      "errorPayload",
+    );
 
     try {
       const stmt = this.db.prepare(
@@ -1543,7 +1725,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
            error_payload, contract_id, contract_version, contract_hash,
            active_attempt_number, total_attempts, max_attempts,
            created_at, updated_at, completed_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       stmt.run(
         snapshot.actionId,
@@ -1564,12 +1746,19 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         snapshot.maxAttempts,
         snapshot.createdAt,
         snapshot.updatedAt,
-        snapshot.completedAt
+        snapshot.completedAt,
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("actions.run_id, actions.sequence_number") || (msg.includes("UNIQUE constraint failed") && msg.includes("sequence_number"))) {
-        throw new DuplicateActionSequenceError(snapshot.runId, snapshot.sequenceNumber);
+      if (
+        msg.includes("actions.run_id, actions.sequence_number") ||
+        (msg.includes("UNIQUE constraint failed") &&
+          msg.includes("sequence_number"))
+      ) {
+        throw new DuplicateActionSequenceError(
+          snapshot.runId,
+          snapshot.sequenceNumber,
+        );
       }
       throw err;
     }
@@ -1581,7 +1770,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     actionId: string,
     nextSnapshot: ActionSnapshot,
     event: AnyActionEvent,
-    fencing?: LeaseFencingCheck
+    fencing?: LeaseFencingCheck,
   ): PersistedEvent {
     const current = this.getAction(actionId);
     if (!current) {
@@ -1589,7 +1778,10 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     }
 
     if (isTerminalActionStatus(current.status)) {
-      throw new TerminalStateError(current.status, `updateAction to '${nextSnapshot.status}'`);
+      throw new TerminalStateError(
+        current.status,
+        `updateAction to '${nextSnapshot.status}'`,
+      );
     }
 
     validateActionInvariants(nextSnapshot);
@@ -1604,23 +1796,34 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       current.sequenceNumber !== nextSnapshot.sequenceNumber ||
       current.toolName !== nextSnapshot.toolName ||
       current.inputHash !== nextSnapshot.inputHash ||
-      current.contractBinding.contractId !== nextSnapshot.contractBinding.contractId ||
-      current.contractBinding.version !== nextSnapshot.contractBinding.version ||
-      current.contractBinding.contentHash !== nextSnapshot.contractBinding.contentHash ||
+      current.contractBinding.contractId !==
+        nextSnapshot.contractBinding.contractId ||
+      current.contractBinding.version !==
+        nextSnapshot.contractBinding.version ||
+      current.contractBinding.contentHash !==
+        nextSnapshot.contractBinding.contentHash ||
       current.maxAttempts !== nextSnapshot.maxAttempts ||
       current.createdAt !== nextSnapshot.createdAt
     ) {
-      throw new InvalidActionError(actionId, ["Intent fields of Action are immutable and cannot be modified"]);
+      throw new InvalidActionError(actionId, [
+        "Intent fields of Action are immutable and cannot be modified",
+      ]);
     }
 
-    const serializedResult = serializeBoundedPayload(nextSnapshot.resultPayload, "resultPayload");
-    const serializedError = serializeBoundedPayload(nextSnapshot.errorPayload, "errorPayload");
+    const serializedResult = serializeBoundedPayload(
+      nextSnapshot.resultPayload,
+      "resultPayload",
+    );
+    const serializedError = serializeBoundedPayload(
+      nextSnapshot.errorPayload,
+      "errorPayload",
+    );
 
     const stmt = this.db.prepare(
       `UPDATE actions SET
          status = ?, active_attempt_number = ?, total_attempts = ?,
          result_payload = ?, error_payload = ?, updated_at = ?, completed_at = ?
-       WHERE action_id = ? AND status = ?`
+       WHERE action_id = ? AND status = ?`,
     );
     const result = stmt.run(
       nextSnapshot.status,
@@ -1631,7 +1834,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       nextSnapshot.updatedAt,
       nextSnapshot.completedAt,
       actionId,
-      current.status
+      current.status,
     ) as { changes: number };
 
     if (result.changes === 0) {
@@ -1643,10 +1846,12 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         throw new InvalidActionTransitionError(
           fresh.status,
           `updateAction to '${nextSnapshot.status}'`,
-          "Concurrent status modification detected"
+          "Concurrent status modification detected",
         );
       }
-      throw new Error(`Optimistic update failed unexpectedly for action '${actionId}'`);
+      throw new Error(
+        `Optimistic update failed unexpectedly for action '${actionId}'`,
+      );
     }
 
     return this.appendEvent(event);
@@ -1660,13 +1865,20 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
   }
 
   getActionsForRun(runId: string): readonly ActionSnapshot[] {
-    const stmt = this.db.prepare(`SELECT * FROM actions WHERE run_id = ? ORDER BY sequence_number ASC`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM actions WHERE run_id = ? ORDER BY sequence_number ASC`,
+    );
     const rows = stmt.all(runId) as unknown as DbActionRow[];
     return rows.map((r) => mapActionRowToSnapshot(r, this.db));
   }
 
-  getActionBySequence(runId: string, sequenceNumber: number): ActionSnapshot | null {
-    const stmt = this.db.prepare(`SELECT * FROM actions WHERE run_id = ? AND sequence_number = ?`);
+  getActionBySequence(
+    runId: string,
+    sequenceNumber: number,
+  ): ActionSnapshot | null {
+    const stmt = this.db.prepare(
+      `SELECT * FROM actions WHERE run_id = ? AND sequence_number = ?`,
+    );
     const row = stmt.get(runId, sequenceNumber) as DbActionRow | undefined;
     if (!row) return null;
     return mapActionRowToSnapshot(row, this.db);
@@ -1676,7 +1888,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     actionId: string,
     command: ActionCommand,
     eventIdGenerator: () => string,
-    fencing?: LeaseFencingCheck
+    fencing?: LeaseFencingCheck,
   ): { snapshot: ActionSnapshot; event: PersistedEvent } {
     const current = this.getAction(actionId);
     if (!current) {
@@ -1689,31 +1901,48 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     if (current.status === "SUCCEEDED" && command.type === "SUCCEED") {
       const events = this.getEventsForRun(current.runId);
       const existingEvent = events.find(
-        (e) => e.eventType === "action.completed" && (e.payload as any)?.actionId === actionId
+        (e) =>
+          e.eventType === "action.completed" &&
+          (e.payload as any)?.actionId === actionId,
       );
       if (existingEvent) {
         return { snapshot: current, event: existingEvent };
       }
     }
-    const { nextSnapshot, event } = applyActionTransition(current, command, eventIdGenerator);
-    const persistedEvent = this.updateAction(actionId, nextSnapshot, event, fencing);
+    const { nextSnapshot, event } = applyActionTransition(
+      current,
+      command,
+      eventIdGenerator,
+    );
+    const persistedEvent = this.updateAction(
+      actionId,
+      nextSnapshot,
+      event,
+      fencing,
+    );
     return { snapshot: nextSnapshot, event: persistedEvent };
   }
 
   // Attempt Operations
-  insertAttempt(snapshot: AttemptSnapshot, event: AnyAttemptEvent, fencing?: LeaseFencingCheck): PersistedEvent {
+  insertAttempt(
+    snapshot: AttemptSnapshot,
+    event: AnyAttemptEvent,
+    fencing?: LeaseFencingCheck,
+  ): PersistedEvent {
     validateAttemptInvariants(snapshot);
 
     const actionStmt = this.db.prepare(
-      `SELECT action_id, run_id, status, max_attempts, total_attempts FROM actions WHERE action_id = ?`
+      `SELECT action_id, run_id, status, max_attempts, total_attempts FROM actions WHERE action_id = ?`,
     );
-    const actionRow = actionStmt.get(snapshot.actionId) as {
-      action_id: string;
-      run_id: string;
-      status: string;
-      max_attempts: number;
-      total_attempts: number;
-    } | undefined;
+    const actionRow = actionStmt.get(snapshot.actionId) as
+      | {
+          action_id: string;
+          run_id: string;
+          status: string;
+          max_attempts: number;
+          total_attempts: number;
+        }
+      | undefined;
 
     if (!actionRow) {
       throw new ActionNotFoundError(snapshot.actionId);
@@ -1728,7 +1957,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     if (isTerminalActionStatus(actionRow.status as ActionStatus)) {
       throw new TerminalStateError(
         actionRow.status,
-        `Cannot create attempt '${snapshot.attemptId}' for terminal action '${snapshot.actionId}'`
+        `Cannot create attempt '${snapshot.attemptId}' for terminal action '${snapshot.actionId}'`,
       );
     }
 
@@ -1736,7 +1965,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       throw new InvalidActionTransitionError(
         actionRow.status,
         "createAttempt",
-        "Action must be AUTHORIZED or RETRYING before creating attempts"
+        "Action must be AUTHORIZED or RETRYING before creating attempts",
       );
     }
 
@@ -1746,12 +1975,16 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       ]);
     }
 
-    const effectiveFencing = fencing ?? { workerId: snapshot.workerId, leaseId: snapshot.leaseId, nowIso: snapshot.startedAt };
+    const effectiveFencing = fencing ?? {
+      workerId: snapshot.workerId,
+      leaseId: snapshot.leaseId,
+      nowIso: snapshot.startedAt,
+    };
     this.validateLeaseFencing(snapshot.runId, effectiveFencing);
 
     // Gapless attempt numbering check
     const attSeqStmt = this.db.prepare(
-      `SELECT COALESCE(MAX(attempt_number), 0) AS max_att FROM attempts WHERE action_id = ?`
+      `SELECT COALESCE(MAX(attempt_number), 0) AS max_att FROM attempts WHERE action_id = ?`,
     );
     const attSeqRow = attSeqStmt.get(snapshot.actionId) as { max_att: number };
     const expectedAtt = attSeqRow.max_att + 1;
@@ -1763,16 +1996,27 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
     // Active attempt check
     const activeCheckStmt = this.db.prepare(
-      `SELECT attempt_id FROM attempts WHERE action_id = ? AND status IN ('CREATED', 'DISPATCHED', 'RUNNING')`
+      `SELECT attempt_id FROM attempts WHERE action_id = ? AND status IN ('CREATED', 'DISPATCHED', 'RUNNING')`,
     );
-    const activeRow = activeCheckStmt.get(snapshot.actionId) as { attempt_id: string } | undefined;
+    const activeRow = activeCheckStmt.get(snapshot.actionId) as
+      | { attempt_id: string }
+      | undefined;
     if (activeRow) {
       throw new ActiveAttemptConflictError(snapshot.actionId);
     }
 
-    const serializedOutput = serializeBoundedPayload(snapshot.outputPayload, "outputPayload");
-    const serializedError = serializeBoundedPayload(snapshot.errorPayload, "errorPayload");
-    const serializedMetadata = serializeBoundedPayload(snapshot.providerMetadata, "providerMetadata");
+    const serializedOutput = serializeBoundedPayload(
+      snapshot.outputPayload,
+      "outputPayload",
+    );
+    const serializedError = serializeBoundedPayload(
+      snapshot.errorPayload,
+      "errorPayload",
+    );
+    const serializedMetadata = serializeBoundedPayload(
+      snapshot.providerMetadata,
+      "providerMetadata",
+    );
 
     try {
       const stmt = this.db.prepare(
@@ -1780,7 +2024,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
            attempt_id, action_id, run_id, attempt_number, worker_id, lease_id,
            status, idempotency_token, started_at, completed_at, duration_ms,
            exit_code, output_payload, error_payload, evidence_ids, provider_metadata
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       stmt.run(
         snapshot.attemptId,
@@ -1798,17 +2042,32 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         serializedOutput,
         serializedError,
         JSON.stringify(snapshot.evidenceIds ?? []),
-        serializedMetadata
+        serializedMetadata,
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("attempts.action_id, attempts.attempt_number") || (msg.includes("UNIQUE constraint failed") && msg.includes("attempt_number"))) {
-        throw new DuplicateAttemptError(snapshot.actionId, snapshot.attemptNumber);
+      if (
+        msg.includes("attempts.action_id, attempts.attempt_number") ||
+        (msg.includes("UNIQUE constraint failed") &&
+          msg.includes("attempt_number"))
+      ) {
+        throw new DuplicateAttemptError(
+          snapshot.actionId,
+          snapshot.attemptNumber,
+        );
       }
-      if (msg.includes("attempts.idempotency_token") || (msg.includes("UNIQUE constraint failed") && msg.includes("idempotency_token"))) {
+      if (
+        msg.includes("attempts.idempotency_token") ||
+        (msg.includes("UNIQUE constraint failed") &&
+          msg.includes("idempotency_token"))
+      ) {
         throw new DuplicateAttemptTokenError(snapshot.idempotencyToken);
       }
-      if (msg.includes("idx_attempts_action_active") || (msg.includes("UNIQUE constraint failed") && msg.includes("attempts.action_id"))) {
+      if (
+        msg.includes("idx_attempts_action_active") ||
+        (msg.includes("UNIQUE constraint failed") &&
+          msg.includes("attempts.action_id"))
+      ) {
         throw new ActiveAttemptConflictError(snapshot.actionId);
       }
       throw err;
@@ -1821,7 +2080,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     attemptId: string,
     nextSnapshot: AttemptSnapshot,
     event: AnyAttemptEvent,
-    fencing?: LeaseFencingCheck
+    fencing?: LeaseFencingCheck,
   ): PersistedEvent {
     const current = this.getAttempt(attemptId);
     if (!current) {
@@ -1829,15 +2088,27 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     }
 
     if (isTerminalAttemptStatus(current.status)) {
-      throw new TerminalStateError(current.status, `updateAttempt to '${nextSnapshot.status}'`);
+      throw new TerminalStateError(
+        current.status,
+        `updateAttempt to '${nextSnapshot.status}'`,
+      );
     }
 
     validateAttemptInvariants(nextSnapshot);
 
     if (fencing) {
       this.validateLeaseFencing(nextSnapshot.runId, fencing);
-      if (current.workerId !== fencing.workerId || current.leaseId !== fencing.leaseId) {
-        throw new AttemptNotOwnedError(attemptId, current.workerId, fencing.workerId, current.leaseId, fencing.leaseId);
+      if (
+        current.workerId !== fencing.workerId ||
+        current.leaseId !== fencing.leaseId
+      ) {
+        throw new AttemptNotOwnedError(
+          attemptId,
+          current.workerId,
+          fencing.workerId,
+          current.leaseId,
+          fencing.leaseId,
+        );
       }
     }
 
@@ -1850,18 +2121,29 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       current.leaseId !== nextSnapshot.leaseId ||
       current.idempotencyToken !== nextSnapshot.idempotencyToken
     ) {
-      throw new InvalidAttemptError(attemptId, ["Core identity fields of Attempt are immutable and cannot be modified"]);
+      throw new InvalidAttemptError(attemptId, [
+        "Core identity fields of Attempt are immutable and cannot be modified",
+      ]);
     }
 
-    const serializedOutput = serializeBoundedPayload(nextSnapshot.outputPayload, "outputPayload");
-    const serializedError = serializeBoundedPayload(nextSnapshot.errorPayload, "errorPayload");
-    const serializedMetadata = serializeBoundedPayload(nextSnapshot.providerMetadata, "providerMetadata");
+    const serializedOutput = serializeBoundedPayload(
+      nextSnapshot.outputPayload,
+      "outputPayload",
+    );
+    const serializedError = serializeBoundedPayload(
+      nextSnapshot.errorPayload,
+      "errorPayload",
+    );
+    const serializedMetadata = serializeBoundedPayload(
+      nextSnapshot.providerMetadata,
+      "providerMetadata",
+    );
 
     const stmt = this.db.prepare(
       `UPDATE attempts SET
          status = ?, started_at = ?, completed_at = ?, duration_ms = ?, exit_code = ?,
          output_payload = ?, error_payload = ?, evidence_ids = ?, provider_metadata = ?
-       WHERE attempt_id = ? AND status = ?`
+       WHERE attempt_id = ? AND status = ?`,
     );
     const result = stmt.run(
       nextSnapshot.status,
@@ -1874,7 +2156,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       JSON.stringify(nextSnapshot.evidenceIds ?? []),
       serializedMetadata,
       attemptId,
-      current.status
+      current.status,
     ) as { changes: number };
 
     if (result.changes === 0) {
@@ -1886,10 +2168,12 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         throw new InvalidAttemptTransitionError(
           fresh.status,
           `updateAttempt to '${nextSnapshot.status}'`,
-          "Concurrent status modification detected"
+          "Concurrent status modification detected",
         );
       }
-      throw new Error(`Optimistic update failed unexpectedly for attempt '${attemptId}'`);
+      throw new Error(
+        `Optimistic update failed unexpectedly for attempt '${attemptId}'`,
+      );
     }
 
     return this.appendEvent(event);
@@ -1903,20 +2187,29 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
   }
 
   getAttemptsForAction(actionId: string): readonly AttemptSnapshot[] {
-    const stmt = this.db.prepare(`SELECT * FROM attempts WHERE action_id = ? ORDER BY attempt_number ASC`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM attempts WHERE action_id = ? ORDER BY attempt_number ASC`,
+    );
     const rows = stmt.all(actionId) as unknown as DbAttemptRow[];
     return rows.map(mapAttemptRowToSnapshot);
   }
 
-  getAttemptByNumber(actionId: string, attemptNumber: number): AttemptSnapshot | null {
-    const stmt = this.db.prepare(`SELECT * FROM attempts WHERE action_id = ? AND attempt_number = ?`);
+  getAttemptByNumber(
+    actionId: string,
+    attemptNumber: number,
+  ): AttemptSnapshot | null {
+    const stmt = this.db.prepare(
+      `SELECT * FROM attempts WHERE action_id = ? AND attempt_number = ?`,
+    );
     const row = stmt.get(actionId, attemptNumber) as DbAttemptRow | undefined;
     if (!row) return null;
     return mapAttemptRowToSnapshot(row);
   }
 
   getAttemptByIdempotencyToken(token: string): AttemptSnapshot | null {
-    const stmt = this.db.prepare(`SELECT * FROM attempts WHERE idempotency_token = ?`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM attempts WHERE idempotency_token = ?`,
+    );
     const row = stmt.get(token) as DbAttemptRow | undefined;
     if (!row) return null;
     return mapAttemptRowToSnapshot(row);
@@ -1924,7 +2217,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   getActiveAttemptForAction(actionId: string): AttemptSnapshot | null {
     const stmt = this.db.prepare(
-      `SELECT * FROM attempts WHERE action_id = ? AND status IN ('CREATED', 'DISPATCHED', 'RUNNING')`
+      `SELECT * FROM attempts WHERE action_id = ? AND status IN ('CREATED', 'DISPATCHED', 'RUNNING')`,
     );
     const row = stmt.get(actionId) as DbAttemptRow | undefined;
     if (!row) return null;
@@ -1933,7 +2226,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   findInFlightAttempts(limit: number = 50): readonly AttemptSnapshot[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM attempts WHERE status IN ('CREATED', 'DISPATCHED', 'RUNNING') ORDER BY started_at ASC LIMIT ?`
+      `SELECT * FROM attempts WHERE status IN ('CREATED', 'DISPATCHED', 'RUNNING') ORDER BY started_at ASC LIMIT ?`,
     );
     const rows = stmt.all(limit) as unknown as DbAttemptRow[];
     return rows.map(mapAttemptRowToSnapshot);
@@ -1941,7 +2234,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   findInFlightActions(limit: number = 50): readonly ActionSnapshot[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM actions WHERE status IN ('CREATED', 'AUTHORIZED', 'RUNNING', 'RETRYING') ORDER BY created_at ASC LIMIT ?`
+      `SELECT * FROM actions WHERE status IN ('CREATED', 'AUTHORIZED', 'RUNNING', 'RETRYING') ORDER BY created_at ASC LIMIT ?`,
     );
     const rows = stmt.all(limit) as unknown as DbActionRow[];
     return rows.map((r) => mapActionRowToSnapshot(r, this.db));
@@ -1951,7 +2244,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     attemptId: string,
     command: AttemptCommand,
     eventIdGenerator: () => string,
-    fencing?: LeaseFencingCheck
+    fencing?: LeaseFencingCheck,
   ): { snapshot: AttemptSnapshot; event: PersistedEvent } {
     const current = this.getAttempt(attemptId);
     if (!current) {
@@ -1959,22 +2252,42 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     }
     if (fencing) {
       this.validateLeaseFencing(current.runId, fencing);
-      if (current.workerId !== fencing.workerId || current.leaseId !== fencing.leaseId) {
-        throw new AttemptNotOwnedError(attemptId, current.workerId, fencing.workerId, current.leaseId, fencing.leaseId);
+      if (
+        current.workerId !== fencing.workerId ||
+        current.leaseId !== fencing.leaseId
+      ) {
+        throw new AttemptNotOwnedError(
+          attemptId,
+          current.workerId,
+          fencing.workerId,
+          current.leaseId,
+          fencing.leaseId,
+        );
       }
     }
     // Idempotent duplicate COMPLETE check
     if (current.status === "SUCCEEDED" && command.type === "COMPLETE") {
       const events = this.getEventsForRun(current.runId);
       const existingEvent = events.find(
-        (e) => e.eventType === "attempt.completed" && (e.payload as any)?.attemptId === attemptId
+        (e) =>
+          e.eventType === "attempt.completed" &&
+          (e.payload as any)?.attemptId === attemptId,
       );
       if (existingEvent) {
         return { snapshot: current, event: existingEvent };
       }
     }
-    const { nextSnapshot, event } = applyAttemptTransition(current, command, eventIdGenerator);
-    const persistedEvent = this.updateAttempt(attemptId, nextSnapshot, event, fencing);
+    const { nextSnapshot, event } = applyAttemptTransition(
+      current,
+      command,
+      eventIdGenerator,
+    );
+    const persistedEvent = this.updateAttempt(
+      attemptId,
+      nextSnapshot,
+      event,
+      fencing,
+    );
     return { snapshot: nextSnapshot, event: persistedEvent };
   }
 
@@ -1982,39 +2295,89 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
   // Supervisor Lease Operations
   // ---------------------------------------------------------------------------
 
-  validateSupervisorFencing(runId: string, fencing: SupervisorFencingCheck): void {
+  validateSupervisorFencing(
+    runId: string,
+    fencing: SupervisorFencingCheck,
+  ): void {
     const stmt = this.db.prepare(
-      `SELECT * FROM supervisor_leases WHERE lease_id = ? AND run_id = ?`
+      `SELECT * FROM supervisor_leases WHERE lease_id = ? AND run_id = ?`,
     );
-    const row = stmt.get(fencing.leaseId, runId) as DbSupervisorLeaseRow | undefined;
+    const row = stmt.get(fencing.leaseId, runId) as
+      | DbSupervisorLeaseRow
+      | undefined;
     if (!row) {
-      throw new SupervisorLeaseLostError(runId, fencing.supervisorId, null, "Supervisor lease not found");
+      throw new SupervisorLeaseLostError(
+        runId,
+        fencing.supervisorId,
+        null,
+        "Supervisor lease not found",
+      );
     }
     if (row.state !== "ACTIVE") {
-      throw new SupervisorLeaseLostError(runId, fencing.supervisorId, row.supervisor_id, `Supervisor lease state is '${row.state}'`);
+      throw new SupervisorLeaseLostError(
+        runId,
+        fencing.supervisorId,
+        row.supervisor_id,
+        `Supervisor lease state is '${row.state}'`,
+      );
     }
     if (row.supervisor_id !== fencing.supervisorId) {
-      throw new SupervisorLeaseLostError(runId, fencing.supervisorId, row.supervisor_id, "Supervisor identity mismatch");
+      throw new SupervisorLeaseLostError(
+        runId,
+        fencing.supervisorId,
+        row.supervisor_id,
+        "Supervisor identity mismatch",
+      );
     }
     const expiresMs = new Date(row.expires_at).getTime();
     if (isNaN(expiresMs)) {
-      throw new SupervisorLeaseExpiredError(fencing.leaseId, row.expires_at, new Date().toISOString());
+      throw new SupervisorLeaseExpiredError(
+        fencing.leaseId,
+        row.expires_at,
+        new Date().toISOString(),
+      );
     }
 
-    let effectiveNowMs = Date.now();
+    let effectiveNowMs: number;
     if (fencing.nowIso !== undefined) {
-      if (typeof fencing.nowIso !== "string" || fencing.nowIso.trim().length === 0) {
-        throw new MissingMutationAuthorityError(runId, "Supervisor fencing nowIso must be a non-empty string when provided");
+      if (
+        typeof fencing.nowIso !== "string" ||
+        fencing.nowIso.trim().length === 0
+      ) {
+        throw new MissingMutationAuthorityError(
+          runId,
+          "Supervisor fencing nowIso must be a non-empty string when provided",
+        );
       }
       const callerNowMs = new Date(fencing.nowIso).getTime();
       if (isNaN(callerNowMs)) {
-        throw new MissingMutationAuthorityError(runId, `Invalid supervisor fencing nowIso timestamp format: '${fencing.nowIso}'`);
+        throw new MissingMutationAuthorityError(
+          runId,
+          `Invalid supervisor fencing nowIso timestamp format: '${fencing.nowIso}'`,
+        );
       }
-      effectiveNowMs = callerNowMs;
+      // A historical fencing timestamp is valid only within the lease's own validity
+      // window. Reject it if it predates acquisition (that would bypass a lease that
+      // did not exist yet) or expires it; otherwise honor the caller's clock.
+      const acquiredMs = new Date(row.acquired_at).getTime();
+      if (isNaN(acquiredMs) || callerNowMs < acquiredMs) {
+        throw new SupervisorLeaseExpiredError(
+          fencing.leaseId,
+          row.expires_at,
+          new Date(callerNowMs).toISOString(),
+        );
+      }
+      effectiveNowMs = Math.max(this.now(), callerNowMs);
+    } else {
+      effectiveNowMs = this.now();
     }
 
     if (effectiveNowMs >= expiresMs) {
-      throw new SupervisorLeaseExpiredError(fencing.leaseId, row.expires_at, new Date(effectiveNowMs).toISOString());
+      throw new SupervisorLeaseExpiredError(
+        fencing.leaseId,
+        row.expires_at,
+        new Date(effectiveNowMs).toISOString(),
+      );
     }
   }
 
@@ -2031,9 +2394,11 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     }
 
     const activeStmt = this.db.prepare(
-      `SELECT * FROM supervisor_leases WHERE run_id = ? AND state = 'ACTIVE' ORDER BY expires_at DESC LIMIT 1`
+      `SELECT * FROM supervisor_leases WHERE run_id = ? AND state = 'ACTIVE' ORDER BY expires_at DESC LIMIT 1`,
     );
-    const existing = activeStmt.get(params.runId) as DbSupervisorLeaseRow | undefined;
+    const existing = activeStmt.get(params.runId) as
+      | DbSupervisorLeaseRow
+      | undefined;
 
     if (existing) {
       const nowMs = new Date(params.nowIso).getTime();
@@ -2048,7 +2413,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           existing.supervisor_id,
           existing.supervisor_id === params.supervisorId
             ? `Supervisor '${existing.supervisor_id}' already holds an unexpired lease until ${existing.expires_at}; renew it or use a unique supervisor id`
-            : `Active unexpired supervisor lease held by '${existing.supervisor_id}' until ${existing.expires_at}`
+            : `Active unexpired supervisor lease held by '${existing.supervisor_id}' until ${existing.expires_at}`,
         );
       } else {
         // Expired supervisor lease:
@@ -2056,7 +2421,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         // A supervisor crash must not permanently block recovery, but reclamation must follow process-liveness rules.
         const isSameOwner =
           existing.supervisor_id === params.supervisorId &&
-          (existing.owner_pid === null || existing.owner_pid === undefined || existing.owner_pid === params.ownerPid);
+          (existing.owner_pid === null ||
+            existing.owner_pid === undefined ||
+            existing.owner_pid === params.ownerPid);
 
         if (!isSameOwner) {
           const pid = existing.owner_pid;
@@ -2066,7 +2433,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
               params.runId,
               params.supervisorId,
               existing.supervisor_id,
-              `Recovery supervisor '${existing.supervisor_id}' process identity is unknown or unrecorded; supervisor lease stealing refused fail-closed.`
+              `Recovery supervisor '${existing.supervisor_id}' process identity is unknown or unrecorded; supervisor lease stealing refused fail-closed.`,
             );
           }
           let isAlive = true;
@@ -2080,31 +2447,47 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
               params.runId,
               params.supervisorId,
               existing.supervisor_id,
-              `Recovery supervisor '${existing.supervisor_id}' (PID ${pid}) is still alive; supervisor lease stealing refused.`
+              `Recovery supervisor '${existing.supervisor_id}' (PID ${pid}) is still alive; supervisor lease stealing refused.`,
             );
           }
         }
 
-        this.db.prepare(`UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`).run(existing.lease_id);
+        this.db
+          .prepare(
+            `UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`,
+          )
+          .run(existing.lease_id);
       }
     }
 
     const leaseId = crypto.randomUUID();
-    const expiresAt = new Date(new Date(params.nowIso).getTime() + params.ttlMs).toISOString();
+    const expiresAt = new Date(
+      new Date(params.nowIso).getTime() + params.ttlMs,
+    ).toISOString();
 
     const insertStmt = this.db.prepare(
       `INSERT INTO supervisor_leases (lease_id, run_id, supervisor_id, acquired_at, expires_at, state, owner_pid)
-       VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?)`
+       VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?)`,
     );
     try {
-      insertStmt.run(leaseId, params.runId, params.supervisorId, params.nowIso, expiresAt, params.ownerPid ?? null);
+      insertStmt.run(
+        leaseId,
+        params.runId,
+        params.supervisorId,
+        params.nowIso,
+        expiresAt,
+        params.ownerPid ?? null,
+      );
     } catch (err: unknown) {
-      if (err instanceof Error && /UNIQUE constraint failed/i.test(err.message)) {
+      if (
+        err instanceof Error &&
+        /UNIQUE constraint failed/i.test(err.message)
+      ) {
         throw new SupervisorLeaseLostError(
           params.runId,
           params.supervisorId,
           null,
-          "Another supervisor acquired the run concurrently"
+          "Another supervisor acquired the run concurrently",
         );
       }
       throw err;
@@ -2129,7 +2512,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     ttlMs: number;
     nowIso: string;
   }): SupervisorLease {
-    const stmt = this.db.prepare(`SELECT * FROM supervisor_leases WHERE lease_id = ?`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM supervisor_leases WHERE lease_id = ?`,
+    );
     const row = stmt.get(params.leaseId) as DbSupervisorLeaseRow | undefined;
 
     if (!row || row.run_id !== params.runId) {
@@ -2137,7 +2522,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         params.runId,
         params.supervisorId,
         row?.supervisor_id ?? null,
-        "Supervisor lease not found or run mismatch"
+        "Supervisor lease not found or run mismatch",
       );
     }
 
@@ -2146,7 +2531,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         params.runId,
         params.supervisorId,
         row.supervisor_id,
-        "Supervisor identity mismatch"
+        "Supervisor identity mismatch",
       );
     }
 
@@ -2155,7 +2540,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         params.runId,
         params.supervisorId,
         row.supervisor_id,
-        `Cannot renew supervisor lease in state '${row.state}'`
+        `Cannot renew supervisor lease in state '${row.state}'`,
       );
     }
 
@@ -2163,25 +2548,37 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const expiresMs = new Date(row.expires_at).getTime();
 
     if (nowMs >= expiresMs) {
-      this.db.prepare(`UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`).run(params.leaseId);
-      throw new SupervisorLeaseExpiredError(params.leaseId, row.expires_at, params.nowIso);
+      this.db
+        .prepare(
+          `UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`,
+        )
+        .run(params.leaseId);
+      throw new SupervisorLeaseExpiredError(
+        params.leaseId,
+        row.expires_at,
+        params.nowIso,
+      );
     }
 
     const usurperStmt = this.db.prepare(
-      `SELECT * FROM supervisor_leases WHERE run_id = ? AND state = 'ACTIVE' AND lease_id != ?`
+      `SELECT * FROM supervisor_leases WHERE run_id = ? AND state = 'ACTIVE' AND lease_id != ?`,
     );
-    const usurper = usurperStmt.get(params.runId, params.leaseId) as DbSupervisorLeaseRow | undefined;
+    const usurper = usurperStmt.get(params.runId, params.leaseId) as
+      | DbSupervisorLeaseRow
+      | undefined;
     if (usurper) {
       throw new SupervisorLeaseLostError(
         params.runId,
         params.supervisorId,
         usurper.supervisor_id,
-        "Supervisor lease usurped by another supervisor"
+        "Supervisor lease usurped by another supervisor",
       );
     }
 
     const newExpiresAt = new Date(nowMs + params.ttlMs).toISOString();
-    this.db.prepare(`UPDATE supervisor_leases SET expires_at = ? WHERE lease_id = ?`).run(newExpiresAt, params.leaseId);
+    this.db
+      .prepare(`UPDATE supervisor_leases SET expires_at = ? WHERE lease_id = ?`)
+      .run(newExpiresAt, params.leaseId);
 
     return {
       leaseId: params.leaseId,
@@ -2194,15 +2591,21 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     };
   }
 
-  releaseSupervisorLease(leaseId: string, nowIso: string, fencing?: SupervisorFencingCheck): void {
-    const stmt = this.db.prepare(`SELECT * FROM supervisor_leases WHERE lease_id = ?`);
+  releaseSupervisorLease(
+    leaseId: string,
+    nowIso: string,
+    fencing?: SupervisorFencingCheck,
+  ): void {
+    const stmt = this.db.prepare(
+      `SELECT * FROM supervisor_leases WHERE lease_id = ?`,
+    );
     const row = stmt.get(leaseId) as DbSupervisorLeaseRow | undefined;
     if (!row) {
       throw new SupervisorLeaseLostError(
         "unknown",
         fencing?.supervisorId ?? "unknown",
         null,
-        `Supervisor lease '${leaseId}' not found`
+        `Supervisor lease '${leaseId}' not found`,
       );
     }
 
@@ -2212,7 +2615,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           row.run_id,
           fencing.supervisorId,
           row.supervisor_id,
-          "Supervisor lease ID mismatch on release"
+          "Supervisor lease ID mismatch on release",
         );
       }
       if (row.supervisor_id !== fencing.supervisorId) {
@@ -2220,7 +2623,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           row.run_id,
           fencing.supervisorId,
           row.supervisor_id,
-          `Supervisor identity mismatch on lease release: caller '${fencing.supervisorId}' is not the lease owner '${row.supervisor_id}'`
+          `Supervisor identity mismatch on lease release: caller '${fencing.supervisorId}' is not the lease owner '${row.supervisor_id}'`,
         );
       }
     }
@@ -2230,7 +2633,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         row.run_id,
         fencing?.supervisorId ?? row.supervisor_id,
         row.supervisor_id,
-        `Cannot release supervisor lease '${leaseId}' in state '${row.state}'`
+        `Cannot release supervisor lease '${leaseId}' in state '${row.state}'`,
       );
     }
 
@@ -2239,32 +2642,54 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const expiresMs = new Date(row.expires_at).getTime();
 
     if (!isNaN(expiresMs) && !isNaN(nowMs) && nowMs >= expiresMs) {
-      this.db.prepare(`UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`).run(leaseId);
-      throw new SupervisorLeaseExpiredError(leaseId, row.expires_at, effectiveNow);
+      this.db
+        .prepare(
+          `UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`,
+        )
+        .run(leaseId);
+      throw new SupervisorLeaseExpiredError(
+        leaseId,
+        row.expires_at,
+        effectiveNow,
+      );
     }
 
-    this.db.prepare(
-      `UPDATE supervisor_leases SET state = 'RELEASED', released_at = ? WHERE lease_id = ? AND state = 'ACTIVE'`
-    ).run(nowIso, leaseId);
+    this.db
+      .prepare(
+        `UPDATE supervisor_leases SET state = 'RELEASED', released_at = ? WHERE lease_id = ? AND state = 'ACTIVE'`,
+      )
+      .run(nowIso, leaseId);
   }
 
   expireSupervisorLease(leaseId: string, _nowIso: string): void {
-    this.db.prepare(`UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`).run(leaseId);
+    this.db
+      .prepare(
+        `UPDATE supervisor_leases SET state = 'EXPIRED' WHERE lease_id = ?`,
+      )
+      .run(leaseId);
   }
 
   getSupervisorLease(leaseId: string): SupervisorLease | null {
-    const stmt = this.db.prepare(`SELECT * FROM supervisor_leases WHERE lease_id = ?`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM supervisor_leases WHERE lease_id = ?`,
+    );
     const row = stmt.get(leaseId) as DbSupervisorLeaseRow | undefined;
     return row ? mapSupervisorLeaseRow(row) : null;
   }
 
-  findActiveSupervisorLease(runId: string, nowIso?: string): SupervisorLease | null {
+  findActiveSupervisorLease(
+    runId: string,
+    nowIso?: string,
+  ): SupervisorLease | null {
     const stmt = this.db.prepare(
-      `SELECT * FROM supervisor_leases WHERE run_id = ? AND state = 'ACTIVE' ORDER BY expires_at DESC LIMIT 1`
+      `SELECT * FROM supervisor_leases WHERE run_id = ? AND state = 'ACTIVE' ORDER BY expires_at DESC LIMIT 1`,
     );
     const row = stmt.get(runId) as DbSupervisorLeaseRow | undefined;
     if (!row) return null;
-    if (nowIso && new Date(nowIso).getTime() >= new Date(row.expires_at).getTime()) {
+    if (
+      nowIso &&
+      new Date(nowIso).getTime() >= new Date(row.expires_at).getTime()
+    ) {
       return null;
     }
     return mapSupervisorLeaseRow(row);
@@ -2272,7 +2697,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   getSupervisorLeasesForRun(runId: string): readonly SupervisorLease[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM supervisor_leases WHERE run_id = ? ORDER BY acquired_at ASC`
+      `SELECT * FROM supervisor_leases WHERE run_id = ? ORDER BY acquired_at ASC`,
     );
     const rows = stmt.all(runId) as unknown as DbSupervisorLeaseRow[];
     return rows.map(mapSupervisorLeaseRow);
@@ -2285,29 +2710,33 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
   insertCheckpoint(checkpoint: MissionCheckpoint): void {
     const run = this.getRun(checkpoint.runId);
     if (!run) {
-      throw new InvalidCheckpointError(checkpoint.runId, [`Run '${checkpoint.runId}' not found`]);
+      throw new InvalidCheckpointError(checkpoint.runId, [
+        `Run '${checkpoint.runId}' not found`,
+      ]);
     }
 
     if (run.contractBinding) {
       if (
-        run.contractBinding.contractId !== checkpoint.contractBinding.contractId ||
+        run.contractBinding.contractId !==
+          checkpoint.contractBinding.contractId ||
         run.contractBinding.version !== checkpoint.contractBinding.version ||
-        run.contractBinding.contentHash.toLowerCase() !== checkpoint.contractBinding.contentHash.toLowerCase()
+        run.contractBinding.contentHash.toLowerCase() !==
+          checkpoint.contractBinding.contentHash.toLowerCase()
       ) {
         throw new ContractIntegrityError(
           checkpoint.runId,
           run.contractBinding.contentHash,
-          checkpoint.contractBinding.contentHash
+          checkpoint.contractBinding.contentHash,
         );
       }
     }
 
     const contractStmt = this.db.prepare(
-      `SELECT content_hash, status FROM mission_contracts WHERE contract_id = ? AND version = ?`
+      `SELECT content_hash, status FROM mission_contracts WHERE contract_id = ? AND version = ?`,
     );
     const contractRow = contractStmt.get(
       checkpoint.contractBinding.contractId,
-      checkpoint.contractBinding.version
+      checkpoint.contractBinding.version,
     ) as { content_hash: string; status: string } | undefined;
 
     if (!contractRow) {
@@ -2316,24 +2745,29 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       ]);
     }
 
-    if (contractRow.content_hash.toLowerCase() !== checkpoint.contractBinding.contentHash.toLowerCase()) {
+    if (
+      contractRow.content_hash.toLowerCase() !==
+      checkpoint.contractBinding.contentHash.toLowerCase()
+    ) {
       throw new ContractIntegrityError(
         checkpoint.runId,
         checkpoint.contractBinding.contentHash,
-        contractRow.content_hash
+        contractRow.content_hash,
       );
     }
 
     if (contractRow.status === "REVOKED") {
       throw new InvalidMissionContractError(
-        `Bound MissionContract '${checkpoint.contractBinding.contractId}' v${checkpoint.contractBinding.version} has been REVOKED`
+        `Bound MissionContract '${checkpoint.contractBinding.contractId}' v${checkpoint.contractBinding.version} has been REVOKED`,
       );
     }
 
     const maxVerStmt = this.db.prepare(
-      `SELECT MAX(checkpoint_version) as max_version FROM mission_checkpoints WHERE run_id = ?`
+      `SELECT MAX(checkpoint_version) as max_version FROM mission_checkpoints WHERE run_id = ?`,
     );
-    const maxVerRow = maxVerStmt.get(checkpoint.runId) as { max_version: number | null } | undefined;
+    const maxVerRow = maxVerStmt.get(checkpoint.runId) as
+      | { max_version: number | null }
+      | undefined;
     const currentMax = maxVerRow?.max_version;
 
     if (currentMax !== null && currentMax !== undefined) {
@@ -2341,7 +2775,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         throw new CheckpointVersionConflictError(
           checkpoint.runId,
           checkpoint.checkpointVersion,
-          currentMax
+          currentMax,
         );
       }
     } else {
@@ -2352,13 +2786,14 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       }
     }
 
-    const serializedState = serializeBoundedPayload(checkpoint.durableState, "durableState") ?? "{}";
+    const serializedState =
+      serializeBoundedPayload(checkpoint.durableState, "durableState") ?? "{}";
 
     const insertStmt = this.db.prepare(
       `INSERT INTO mission_checkpoints (
         checkpoint_id, run_id, checkpoint_version, contract_id, contract_version, contract_hash,
         action_id, attempt_number, durable_state, event_sequence, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     insertStmt.run(
@@ -2373,13 +2808,13 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       serializedState,
       checkpoint.eventSequence,
       checkpoint.createdAt,
-      checkpoint.updatedAt
+      checkpoint.updatedAt,
     );
   }
 
   getLatestCheckpoint(runId: string): MissionCheckpoint | null {
     const stmt = this.db.prepare(
-      `SELECT * FROM mission_checkpoints WHERE run_id = ? ORDER BY checkpoint_version DESC LIMIT 1`
+      `SELECT * FROM mission_checkpoints WHERE run_id = ? ORDER BY checkpoint_version DESC LIMIT 1`,
     );
     const row = stmt.get(runId) as DbCheckpointRow | undefined;
     return row ? mapCheckpointRow(row) : null;
@@ -2387,7 +2822,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   getCheckpoints(runId: string): readonly MissionCheckpoint[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM mission_checkpoints WHERE run_id = ? ORDER BY checkpoint_version ASC`
+      `SELECT * FROM mission_checkpoints WHERE run_id = ? ORDER BY checkpoint_version ASC`,
     );
     const rows = stmt.all(runId) as unknown as DbCheckpointRow[];
     return rows.map(mapCheckpointRow);
@@ -2401,31 +2836,59 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     validateMutationIntentInvariants(intent);
 
     // 1. Authoritative run existence & worker/lease assignment check
-    const runStmt = this.db.prepare(`SELECT current_worker_id, lease_id FROM runs WHERE run_id = ?`);
-    const runRow = runStmt.get(intent.runId) as { current_worker_id: string | null; lease_id: string | null } | undefined;
+    const runStmt = this.db.prepare(
+      `SELECT current_worker_id, lease_id FROM runs WHERE run_id = ?`,
+    );
+    const runRow = runStmt.get(intent.runId) as
+      | { current_worker_id: string | null; lease_id: string | null }
+      | undefined;
     if (!runRow) {
       throw new LeaseLostError(intent.runId, intent.workerLeaseId, null);
     }
     if (runRow.lease_id !== intent.workerLeaseId) {
-      throw new LeaseLostError(intent.runId, intent.workerLeaseId, runRow.lease_id);
+      throw new LeaseLostError(
+        intent.runId,
+        intent.workerLeaseId,
+        runRow.lease_id,
+      );
     }
 
     // 2. Authoritative lease validation per ADR-0036 Section 2.4 and Gate 0
-    const leaseStmt = this.db.prepare(`SELECT run_id, worker_id, state, expires_at FROM leases WHERE lease_id = ?`);
-    const leaseRow = leaseStmt.get(intent.workerLeaseId) as { run_id: string; worker_id: string; state: string; expires_at: string } | undefined;
+    const leaseStmt = this.db.prepare(
+      `SELECT run_id, worker_id, state, expires_at FROM leases WHERE lease_id = ?`,
+    );
+    const leaseRow = leaseStmt.get(intent.workerLeaseId) as
+      | { run_id: string; worker_id: string; state: string; expires_at: string }
+      | undefined;
     if (!leaseRow || leaseRow.state !== "ACTIVE") {
-      throw new LeaseLostError(intent.runId, intent.workerLeaseId, runRow.lease_id);
+      throw new LeaseLostError(
+        intent.runId,
+        intent.workerLeaseId,
+        runRow.lease_id,
+      );
     }
     if (leaseRow.run_id !== intent.runId) {
-      throw new LeaseLostError(intent.runId, intent.workerLeaseId, runRow.lease_id);
+      throw new LeaseLostError(
+        intent.runId,
+        intent.workerLeaseId,
+        runRow.lease_id,
+      );
     }
     if (runRow.current_worker_id !== leaseRow.worker_id) {
-      throw new LeaseLostError(intent.runId, intent.workerLeaseId, runRow.lease_id);
+      throw new LeaseLostError(
+        intent.runId,
+        intent.workerLeaseId,
+        runRow.lease_id,
+      );
     }
 
     const nowIso = new Date().toISOString();
     if (leaseRow.expires_at <= nowIso) {
-      throw new LeaseExpiredError(intent.workerLeaseId, leaseRow.expires_at, nowIso);
+      throw new LeaseExpiredError(
+        intent.workerLeaseId,
+        leaseRow.expires_at,
+        nowIso,
+      );
     }
 
     const stmt = this.db.prepare(`
@@ -2451,41 +2914,56 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       intent.lifecycleStatus,
       intent.createdAt,
       intent.updatedAt,
-      intent.conflictDetails ?? null
+      intent.conflictDetails ?? null,
     );
   }
 
   getIntent(mutationId: string): MutationIntent | null {
-    const stmt = this.db.prepare(`SELECT * FROM mutation_intents WHERE mutation_id = ?`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM mutation_intents WHERE mutation_id = ?`,
+    );
     const row = stmt.get(mutationId) as DbMutationIntentRow | undefined;
     return row ? mapMutationIntentRow(row) : null;
   }
 
   getIntentsForRun(runId: string): readonly MutationIntent[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM mutation_intents WHERE run_id = ? ORDER BY path_mutation_version ASC, created_at ASC`
+      `SELECT * FROM mutation_intents WHERE run_id = ? ORDER BY path_mutation_version ASC, created_at ASC`,
     );
     const rows = stmt.all(runId) as unknown as DbMutationIntentRow[];
     return rows.map(mapMutationIntentRow);
   }
 
-  getIntentsForPath(runId: string, relativePath: string): readonly MutationIntent[] {
+  getIntentsForPath(
+    runId: string,
+    relativePath: string,
+  ): readonly MutationIntent[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM mutation_intents WHERE run_id = ? AND relative_path = ? ORDER BY path_mutation_version ASC`
+      `SELECT * FROM mutation_intents WHERE run_id = ? AND relative_path = ? ORDER BY path_mutation_version ASC`,
     );
-    const rows = stmt.all(runId, relativePath) as unknown as DbMutationIntentRow[];
+    const rows = stmt.all(
+      runId,
+      relativePath,
+    ) as unknown as DbMutationIntentRow[];
     return rows.map(mapMutationIntentRow);
   }
 
-  getLatestIntentForPath(runId: string, relativePath: string): MutationIntent | null {
+  getLatestIntentForPath(
+    runId: string,
+    relativePath: string,
+  ): MutationIntent | null {
     const stmt = this.db.prepare(
-      `SELECT * FROM mutation_intents WHERE run_id = ? AND relative_path = ? ORDER BY path_mutation_version DESC LIMIT 1`
+      `SELECT * FROM mutation_intents WHERE run_id = ? AND relative_path = ? ORDER BY path_mutation_version DESC LIMIT 1`,
     );
-    const row = stmt.get(runId, relativePath) as DbMutationIntentRow | undefined;
+    const row = stmt.get(runId, relativePath) as
+      | DbMutationIntentRow
+      | undefined;
     return row ? mapMutationIntentRow(row) : null;
   }
 
-  transitionMutationStatus(params: TransitionMutationStatusParams): PersistedEvent {
+  transitionMutationStatus(
+    params: TransitionMutationStatusParams,
+  ): PersistedEvent {
     // 0. Authority Context Validation (mandatory)
     if (
       !params.authorityContext ||
@@ -2498,7 +2976,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     if (authority !== "WORKER" && authority !== "SUPERVISOR") {
       throw new MissingMutationAuthorityError(
         params.mutationId,
-        `Invalid mutation transition authority: '${String(authority)}'. Must be 'WORKER' or 'SUPERVISOR'`
+        `Invalid mutation transition authority: '${String(authority)}'. Must be 'WORKER' or 'SUPERVISOR'`,
       );
     }
 
@@ -2508,27 +2986,42 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         params.mutationId,
         params.fromStatus,
         params.toStatus,
-        `Illegal transition from '${params.fromStatus}' to '${params.toStatus}'`
+        `Illegal transition from '${params.fromStatus}' to '${params.toStatus}'`,
       );
     }
 
     // 2. Query existing intent
-    const intentStmt = this.db.prepare(`SELECT * FROM mutation_intents WHERE mutation_id = ?`);
-    const intentRow = intentStmt.get(params.mutationId) as DbMutationIntentRow | undefined;
+    const intentStmt = this.db.prepare(
+      `SELECT * FROM mutation_intents WHERE mutation_id = ?`,
+    );
+    const intentRow = intentStmt.get(params.mutationId) as
+      | DbMutationIntentRow
+      | undefined;
     if (!intentRow) {
       throw new MutationIntentNotFoundError(params.mutationId);
     }
 
     // 3. Query run row for identity, lease assignment, and lifecycle state
-    const runStmt = this.db.prepare(`SELECT current_worker_id, lease_id, status FROM runs WHERE run_id = ?`);
-    const runRow = runStmt.get(intentRow.run_id) as { current_worker_id: string | null; lease_id: string | null; status: string } | undefined;
+    const runStmt = this.db.prepare(
+      `SELECT current_worker_id, lease_id, status FROM runs WHERE run_id = ?`,
+    );
+    const runRow = runStmt.get(intentRow.run_id) as
+      | {
+          current_worker_id: string | null;
+          lease_id: string | null;
+          status: string;
+        }
+      | undefined;
     if (!runRow) {
       throw new Error(`Run '${intentRow.run_id}' not found`);
     }
 
     // Fail closed if run has reached terminal state
     if (isTerminalState(runRow.status as RunStatus)) {
-      throw new TerminalStateError(runRow.status, `transitionMutationStatus(${params.toStatus})`);
+      throw new TerminalStateError(
+        runRow.status,
+        `transitionMutationStatus(${params.toStatus})`,
+      );
     }
 
     // 4. Authority-specific transition permission, lifecycle binding, and fencing validation
@@ -2544,83 +3037,147 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           "WORKER",
           params.fromStatus,
           params.toStatus,
-          `Worker authority is not permitted to transition mutation '${params.mutationId}' to status '${params.toStatus}'`
+          `Worker authority is not permitted to transition mutation '${params.mutationId}' to status '${params.toStatus}'`,
         );
       }
 
-      const WORKER_PERMITTED_RUN_STATES: readonly RunStatus[] = ["RUNNING", "VERIFYING"];
+      const WORKER_PERMITTED_RUN_STATES: readonly RunStatus[] = [
+        "RUNNING",
+        "VERIFYING",
+      ];
       if (!WORKER_PERMITTED_RUN_STATES.includes(runRow.status as RunStatus)) {
         throw new UnauthorizedMutationTransitionError(
           params.mutationId,
           "WORKER",
           params.fromStatus,
           params.toStatus,
-          `Worker authority cannot transition mutations when run '${intentRow.run_id}' is in '${runRow.status}' status`
+          `Worker authority cannot transition mutations when run '${intentRow.run_id}' is in '${runRow.status}' status`,
         );
       }
 
-      const { fencing } = params.authorityContext as { authority: "WORKER"; fencing: LeaseFencingCheck };
+      const { fencing } = params.authorityContext as {
+        authority: "WORKER";
+        fencing: LeaseFencingCheck;
+      };
       if (!fencing || typeof fencing !== "object") {
         throw new MissingMutationAuthorityError(
           params.mutationId,
-          `Worker authority context requires valid LeaseFencingCheck`
+          `Worker authority context requires valid LeaseFencingCheck`,
         );
       }
-      if (!fencing.leaseId || typeof fencing.leaseId !== "string" || fencing.leaseId.trim().length === 0) {
+      if (
+        !fencing.leaseId ||
+        typeof fencing.leaseId !== "string" ||
+        fencing.leaseId.trim().length === 0
+      ) {
         throw new MissingMutationAuthorityError(
           params.mutationId,
-          `Worker authority context requires valid non-empty leaseId`
+          `Worker authority context requires valid non-empty leaseId`,
         );
       }
-      if (!fencing.workerId || typeof fencing.workerId !== "string" || fencing.workerId.trim().length === 0) {
+      if (
+        !fencing.workerId ||
+        typeof fencing.workerId !== "string" ||
+        fencing.workerId.trim().length === 0
+      ) {
         throw new MissingMutationAuthorityError(
           params.mutationId,
-          `Worker authority context requires valid non-empty workerId`
+          `Worker authority context requires valid non-empty workerId`,
         );
       }
 
       // Check worker lease matches the lease recorded on the intent (worker cannot transition another worker's intent)
       if (intentRow.worker_lease_id !== fencing.leaseId) {
-        throw new LeaseLostError(intentRow.run_id, fencing.leaseId, intentRow.worker_lease_id);
+        throw new LeaseLostError(
+          intentRow.run_id,
+          fencing.leaseId,
+          intentRow.worker_lease_id,
+        );
       }
 
       // Check run row assignments with strict unconditional equality
       if (runRow.lease_id !== fencing.leaseId) {
-        throw new LeaseLostError(intentRow.run_id, fencing.leaseId, runRow.lease_id);
+        throw new LeaseLostError(
+          intentRow.run_id,
+          fencing.leaseId,
+          runRow.lease_id,
+        );
       }
       if (runRow.current_worker_id !== fencing.workerId) {
-        throw new LeaseLostError(intentRow.run_id, fencing.leaseId, runRow.lease_id);
+        throw new LeaseLostError(
+          intentRow.run_id,
+          fencing.leaseId,
+          runRow.lease_id,
+        );
       }
 
       // Check lease row
-      const leaseStmt = this.db.prepare(`SELECT run_id, worker_id, state, expires_at FROM leases WHERE lease_id = ?`);
-      const leaseRow = leaseStmt.get(fencing.leaseId) as { run_id: string; worker_id: string; state: string; expires_at: string } | undefined;
-      if (!leaseRow || leaseRow.state !== "ACTIVE" || leaseRow.run_id !== intentRow.run_id) {
-        throw new LeaseLostError(intentRow.run_id, fencing.leaseId, runRow.lease_id);
+      const leaseStmt = this.db.prepare(
+        `SELECT run_id, worker_id, state, expires_at FROM leases WHERE lease_id = ?`,
+      );
+      const leaseRow = leaseStmt.get(fencing.leaseId) as
+        | {
+            run_id: string;
+            worker_id: string;
+            state: string;
+            expires_at: string;
+          }
+        | undefined;
+      if (
+        !leaseRow ||
+        leaseRow.state !== "ACTIVE" ||
+        leaseRow.run_id !== intentRow.run_id
+      ) {
+        throw new LeaseLostError(
+          intentRow.run_id,
+          fencing.leaseId,
+          runRow.lease_id,
+        );
       }
       if (leaseRow.worker_id !== fencing.workerId) {
-        throw new LeaseLostError(intentRow.run_id, fencing.leaseId, runRow.lease_id);
+        throw new LeaseLostError(
+          intentRow.run_id,
+          fencing.leaseId,
+          runRow.lease_id,
+        );
       }
 
       const leaseExpiresMs = new Date(leaseRow.expires_at).getTime();
       if (isNaN(leaseExpiresMs)) {
-        throw new LeaseExpiredError(fencing.leaseId, leaseRow.expires_at, new Date().toISOString());
+        throw new LeaseExpiredError(
+          fencing.leaseId,
+          leaseRow.expires_at,
+          new Date().toISOString(),
+        );
       }
 
       let effectiveNowMs = Date.now();
       if (fencing.nowIso !== undefined) {
-        if (typeof fencing.nowIso !== "string" || fencing.nowIso.trim().length === 0) {
-          throw new MissingMutationAuthorityError(params.mutationId, "Worker fencing nowIso must be a non-empty string when provided");
+        if (
+          typeof fencing.nowIso !== "string" ||
+          fencing.nowIso.trim().length === 0
+        ) {
+          throw new MissingMutationAuthorityError(
+            params.mutationId,
+            "Worker fencing nowIso must be a non-empty string when provided",
+          );
         }
         const callerNowMs = new Date(fencing.nowIso).getTime();
         if (isNaN(callerNowMs)) {
-          throw new MissingMutationAuthorityError(params.mutationId, `Invalid worker fencing nowIso timestamp format: '${fencing.nowIso}'`);
+          throw new MissingMutationAuthorityError(
+            params.mutationId,
+            `Invalid worker fencing nowIso timestamp format: '${fencing.nowIso}'`,
+          );
         }
-        effectiveNowMs = Math.max(Date.now(), callerNowMs);
+        effectiveNowMs = Math.max(this.now(), callerNowMs);
       }
 
       if (effectiveNowMs >= leaseExpiresMs) {
-        throw new LeaseExpiredError(fencing.leaseId, leaseRow.expires_at, new Date(effectiveNowMs).toISOString());
+        throw new LeaseExpiredError(
+          fencing.leaseId,
+          leaseRow.expires_at,
+          new Date(effectiveNowMs).toISOString(),
+        );
       }
     } else {
       // SUPERVISOR
@@ -2638,38 +3195,55 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           "SUPERVISOR",
           params.fromStatus,
           params.toStatus,
-          `Supervisor authority is not permitted to transition mutation '${params.mutationId}' to status '${params.toStatus}'`
+          `Supervisor authority is not permitted to transition mutation '${params.mutationId}' to status '${params.toStatus}'`,
         );
       }
 
-      const SUPERVISOR_PERMITTED_RUN_STATES: readonly RunStatus[] = ["RECOVERING", "RUNNING", "LEASED"];
-      if (!SUPERVISOR_PERMITTED_RUN_STATES.includes(runRow.status as RunStatus)) {
+      const SUPERVISOR_PERMITTED_RUN_STATES: readonly RunStatus[] = [
+        "RECOVERING",
+        "RUNNING",
+        "LEASED",
+      ];
+      if (
+        !SUPERVISOR_PERMITTED_RUN_STATES.includes(runRow.status as RunStatus)
+      ) {
         throw new UnauthorizedMutationTransitionError(
           params.mutationId,
           "SUPERVISOR",
           params.fromStatus,
           params.toStatus,
-          `Supervisor authority cannot transition mutations when run '${intentRow.run_id}' is in '${runRow.status}' status`
+          `Supervisor authority cannot transition mutations when run '${intentRow.run_id}' is in '${runRow.status}' status`,
         );
       }
 
-      const { supervisorFencing } = params.authorityContext as { authority: "SUPERVISOR"; supervisorFencing: SupervisorFencingCheck };
+      const { supervisorFencing } = params.authorityContext as {
+        authority: "SUPERVISOR";
+        supervisorFencing: SupervisorFencingCheck;
+      };
       if (!supervisorFencing || typeof supervisorFencing !== "object") {
         throw new MissingMutationAuthorityError(
           params.mutationId,
-          `Supervisor authority context requires valid SupervisorFencingCheck`
+          `Supervisor authority context requires valid SupervisorFencingCheck`,
         );
       }
-      if (!supervisorFencing.leaseId || typeof supervisorFencing.leaseId !== "string" || supervisorFencing.leaseId.trim().length === 0) {
+      if (
+        !supervisorFencing.leaseId ||
+        typeof supervisorFencing.leaseId !== "string" ||
+        supervisorFencing.leaseId.trim().length === 0
+      ) {
         throw new MissingMutationAuthorityError(
           params.mutationId,
-          `Supervisor authority context requires valid non-empty leaseId`
+          `Supervisor authority context requires valid non-empty leaseId`,
         );
       }
-      if (!supervisorFencing.supervisorId || typeof supervisorFencing.supervisorId !== "string" || supervisorFencing.supervisorId.trim().length === 0) {
+      if (
+        !supervisorFencing.supervisorId ||
+        typeof supervisorFencing.supervisorId !== "string" ||
+        supervisorFencing.supervisorId.trim().length === 0
+      ) {
         throw new MissingMutationAuthorityError(
           params.mutationId,
-          `Supervisor authority context requires valid non-empty supervisorId`
+          `Supervisor authority context requires valid non-empty supervisorId`,
         );
       }
 
@@ -2678,9 +3252,16 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     }
 
     // 4. Idempotency check: if already at toStatus and dedupToken matches
-    if (intentRow.lifecycle_status === params.toStatus && intentRow.recovery_dedup_token === params.nextDedupToken) {
-      const eventStmt = this.db.prepare(`SELECT * FROM run_events WHERE dedup_token = ?`);
-      const eventRow = eventStmt.get(params.nextDedupToken) as DbEventRow | undefined;
+    if (
+      intentRow.lifecycle_status === params.toStatus &&
+      intentRow.recovery_dedup_token === params.nextDedupToken
+    ) {
+      const eventStmt = this.db.prepare(
+        `SELECT * FROM run_events WHERE dedup_token = ?`,
+      );
+      const eventRow = eventStmt.get(params.nextDedupToken) as
+        | DbEventRow
+        | undefined;
       if (eventRow) {
         return mapEventRowToPersistedEvent(eventRow);
       }
@@ -2692,7 +3273,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         params.mutationId,
         intentRow.lifecycle_status,
         params.toStatus,
-        `Expected current status '${params.fromStatus}' but found '${intentRow.lifecycle_status}'`
+        `Expected current status '${params.fromStatus}' but found '${intentRow.lifecycle_status}'`,
       );
     }
 
@@ -2713,15 +3294,20 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       nowMs,
       params.conflictDetails ?? null,
       params.mutationId,
-      params.fromStatus
+      params.fromStatus,
     );
 
     // 7. Append domain event with dedupToken
     return this.appendEvent(params.event, params.nextDedupToken);
   }
 
-  recordRunRollback(rollback: RunRollback, pathProgressList: readonly PathRollbackProgress[]): void {
-    const runRow = this.db.prepare(`SELECT run_id FROM runs WHERE run_id = ?`).get(rollback.runId);
+  recordRunRollback(
+    rollback: RunRollback,
+    pathProgressList: readonly PathRollbackProgress[],
+  ): void {
+    const runRow = this.db
+      .prepare(`SELECT run_id FROM runs WHERE run_id = ?`)
+      .get(rollback.runId);
     if (!runRow) {
       throw new Error(`Run '${rollback.runId}' not found`);
     }
@@ -2737,7 +3323,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       rollback.initiatedBy,
       rollback.createdAt,
       rollback.completedAt ?? null,
-      rollback.conflictDetails ?? null
+      rollback.conflictDetails ?? null,
     );
 
     const progressStmt = this.db.prepare(`
@@ -2749,7 +3335,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
     for (const progress of pathProgressList) {
       if (progress.runId !== rollback.runId) {
-        throw new Error(`Path progress runId '${progress.runId}' does not match rollback runId '${rollback.runId}'`);
+        throw new Error(
+          `Path progress runId '${progress.runId}' does not match rollback runId '${rollback.runId}'`,
+        );
       }
       progressStmt.run(
         progress.runId,
@@ -2759,26 +3347,30 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         progress.latestExpectedDigest,
         progress.baselineSnapshotRef,
         progress.updatedAt,
-        progress.errorMessage ?? null
+        progress.errorMessage ?? null,
       );
     }
   }
 
   resetCompletedRunRollback(runId: string): void {
-    const row = this.db.prepare(`SELECT status FROM run_rollbacks WHERE run_id = ?`).get(runId) as
-      | { status: string }
-      | undefined;
+    const row = this.db
+      .prepare(`SELECT status FROM run_rollbacks WHERE run_id = ?`)
+      .get(runId) as { status: string } | undefined;
     if (!row || row.status !== "COMPLETED") {
       throw new Error(
-        `Cannot reset rollback for run '${runId}': record is ${row ? row.status : "absent"}, not COMPLETED`
+        `Cannot reset rollback for run '${runId}': record is ${row ? row.status : "absent"}, not COMPLETED`,
       );
     }
-    this.db.prepare(`DELETE FROM path_rollback_progress WHERE run_id = ?`).run(runId);
+    this.db
+      .prepare(`DELETE FROM path_rollback_progress WHERE run_id = ?`)
+      .run(runId);
     this.db.prepare(`DELETE FROM run_rollbacks WHERE run_id = ?`).run(runId);
   }
 
   getRunRollback(runId: string): RunRollback | null {
-    const stmt = this.db.prepare(`SELECT * FROM run_rollbacks WHERE run_id = ?`);
+    const stmt = this.db.prepare(
+      `SELECT * FROM run_rollbacks WHERE run_id = ?`,
+    );
     const row = stmt.get(runId) as DbRunRollbackRow | undefined;
     return row ? mapRunRollbackRow(row) : null;
   }
@@ -2787,7 +3379,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     runId: string,
     status: RunRollbackStatus,
     completedAt?: number | null,
-    conflictDetails?: string | null
+    conflictDetails?: string | null,
   ): void {
     const stmt = this.db.prepare(`
       UPDATE run_rollbacks
@@ -2799,17 +3391,22 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     stmt.run(status, completedAt ?? null, conflictDetails ?? null, runId);
   }
 
-  getPathRollbackProgress(runId: string, relativePath: string): PathRollbackProgress | null {
+  getPathRollbackProgress(
+    runId: string,
+    relativePath: string,
+  ): PathRollbackProgress | null {
     const stmt = this.db.prepare(
-      `SELECT * FROM path_rollback_progress WHERE run_id = ? AND relative_path = ?`
+      `SELECT * FROM path_rollback_progress WHERE run_id = ? AND relative_path = ?`,
     );
-    const row = stmt.get(runId, relativePath) as DbPathRollbackProgressRow | undefined;
+    const row = stmt.get(runId, relativePath) as
+      | DbPathRollbackProgressRow
+      | undefined;
     return row ? mapPathRollbackProgressRow(row) : null;
   }
 
   listPathRollbackProgress(runId: string): readonly PathRollbackProgress[] {
     const stmt = this.db.prepare(
-      `SELECT * FROM path_rollback_progress WHERE run_id = ? ORDER BY relative_path ASC`
+      `SELECT * FROM path_rollback_progress WHERE run_id = ? ORDER BY relative_path ASC`,
     );
     const rows = stmt.all(runId) as unknown as DbPathRollbackProgressRow[];
     return rows.map(mapPathRollbackProgressRow);
@@ -2820,7 +3417,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     relativePath: string,
     status: PathRollbackStatus,
     errorMessage?: string | null,
-    nowMs?: number
+    nowMs?: number,
   ): void {
     const stmt = this.db.prepare(`
       UPDATE path_rollback_progress
@@ -2829,7 +3426,13 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           updated_at = ?
       WHERE run_id = ? AND relative_path = ?
     `);
-    stmt.run(status, errorMessage ?? null, nowMs ?? Date.now(), runId, relativePath);
+    stmt.run(
+      status,
+      errorMessage ?? null,
+      nowMs ?? Date.now(),
+      runId,
+      relativePath,
+    );
   }
 
   acquireTenantLaunchGate(params: {
@@ -2859,7 +3462,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
       | undefined;
 
     const ttlMs = params.ttlMs ?? 30_000;
-    const expiresAt = new Date(new Date(params.nowIso).getTime() + ttlMs).toISOString();
+    const expiresAt = new Date(
+      new Date(params.nowIso).getTime() + ttlMs,
+    ).toISOString();
     const token = crypto.randomUUID();
 
     // Owner identity is (holderId, ownerPid), not the name alone: a different process claiming the same holderId is a
@@ -2868,7 +3473,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     const ownerPid =
       params.ownerPid ??
       (params.holderType === "WORKER"
-        ? this.getWorker(params.holderId)?.pid ?? null
+        ? (this.getWorker(params.holderId)?.pid ?? null)
         : typeof process !== "undefined" && process.pid
           ? process.pid
           : null);
@@ -2883,7 +3488,10 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     // Tenant launch gate acquisition, replacement, or re-entry must be refused fail-closed to protect
     // the in-flight recovery epoch and prevent gate-token replacement races (F-5.3).
     // An active supervisor is permitted only an initial acquisition for its own lease if no gate is currently held.
-    const activeSupervisorLease = this.findActiveSupervisorLease(params.runId, params.nowIso);
+    const activeSupervisorLease = this.findActiveSupervisorLease(
+      params.runId,
+      params.nowIso,
+    );
     if (activeSupervisorLease) {
       const isCurrentSupervisorInitialAcquisition =
         params.holderType === "RECOVERY" &&
@@ -2897,12 +3505,17 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           row?.holder_type ?? "RECOVERY",
           activeSupervisorLease.supervisorId,
           activeSupervisorLease.expiresAt,
-          `Tenant launch gate for run '${params.runId}' cannot be acquired; recovery supervisor '${activeSupervisorLease.supervisorId}' holds an active recovery lease until '${activeSupervisorLease.expiresAt}'.`
+          `Tenant launch gate for run '${params.runId}' cannot be acquired; recovery supervisor '${activeSupervisorLease.supervisorId}' holds an active recovery lease until '${activeSupervisorLease.expiresAt}'.`,
         );
       }
     }
 
-    if (row && (row.state === "ACQUIRED" || row.state === "QUARANTINED" || row.state === "QUIESCED")) {
+    if (
+      row &&
+      (row.state === "ACQUIRED" ||
+        row.state === "QUARANTINED" ||
+        row.state === "QUIESCED")
+    ) {
       if (row.state === "QUARANTINED") {
         if (params.holderType === "WORKER") {
           throw new TenantLaunchGateConflictError(
@@ -2910,7 +3523,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
             row.holder_type,
             row.holder_id,
             row.expires_at,
-            `Tenant execution for run '${params.runId}' is QUARANTINED (prior container termination unverified); worker launch refused.`
+            `Tenant execution for run '${params.runId}' is QUARANTINED (prior container termination unverified); worker launch refused.`,
           );
         }
         // holderType === "RECOVERY" is permitted to acquire a quarantined gate in order to verify quiescence
@@ -2921,7 +3534,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
             row.holder_type,
             row.holder_id,
             row.expires_at,
-            `Tenant execution for run '${params.runId}' is QUIESCED under recovery; worker launch refused.`
+            `Tenant execution for run '${params.runId}' is QUIESCED under recovery; worker launch refused.`,
           );
         }
         // holderType === "RECOVERY": re-entry by the recorded owner process, or a takeover that needs liveness proof
@@ -2934,7 +3547,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
               row.holder_type,
               row.holder_id,
               row.expires_at,
-              `Tenant launch gate for run '${params.runId}' has an unparseable expiry or acquisition time; QUIESCED gate takeover refused fail-closed.`
+              `Tenant launch gate for run '${params.runId}' has an unparseable expiry or acquisition time; QUIESCED gate takeover refused fail-closed.`,
             );
           }
           if (nowMs < expiresMs) {
@@ -2943,7 +3556,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
               row.holder_type,
               row.holder_id,
               row.expires_at,
-              `Tenant launch gate for run '${params.runId}' is held in QUIESCED state by recovery supervisor '${row.holder_id}' until '${row.expires_at}'.`
+              `Tenant launch gate for run '${params.runId}' is held in QUIESCED state by recovery supervisor '${row.holder_id}' until '${row.expires_at}'.`,
             );
           }
 
@@ -2956,7 +3569,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
               row.holder_type,
               row.holder_id,
               row.expires_at,
-              `Recovery supervisor '${row.holder_id}' process identity is unknown or unrecorded; QUIESCED gate takeover refused fail-closed.`
+              `Recovery supervisor '${row.holder_id}' process identity is unknown or unrecorded; QUIESCED gate takeover refused fail-closed.`,
             );
           }
           let isAlive = true;
@@ -2971,18 +3584,24 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
               row.holder_type,
               row.holder_id,
               row.expires_at,
-              `Recovery supervisor '${row.holder_id}' (PID ${pid}) is still alive; QUIESCED gate takeover refused.`
+              `Recovery supervisor '${row.holder_id}' (PID ${pid}) is still alive; QUIESCED gate takeover refused.`,
             );
           }
 
-          const activeSupervisorLease = this.findActiveSupervisorLease(params.runId, params.nowIso);
-          if (activeSupervisorLease && activeSupervisorLease.supervisorId === row.holder_id) {
+          const activeSupervisorLease = this.findActiveSupervisorLease(
+            params.runId,
+            params.nowIso,
+          );
+          if (
+            activeSupervisorLease &&
+            activeSupervisorLease.supervisorId === row.holder_id
+          ) {
             throw new TenantLaunchGateConflictError(
               params.runId,
               row.holder_type,
               row.holder_id,
               row.expires_at,
-              `Recovery supervisor '${row.holder_id}' lease is still active; QUIESCED gate takeover refused.`
+              `Recovery supervisor '${row.holder_id}' lease is still active; QUIESCED gate takeover refused.`,
             );
           }
         }
@@ -2997,7 +3616,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
             row.holder_type,
             row.holder_id,
             row.expires_at,
-            `Tenant launch gate for run '${params.runId}' has an unparseable expiry or acquisition time; takeover refused fail-closed.`
+            `Tenant launch gate for run '${params.runId}' has an unparseable expiry or acquisition time; takeover refused fail-closed.`,
           );
         }
 
@@ -3007,7 +3626,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
             params.runId,
             row.holder_type,
             row.holder_id,
-            row.expires_at
+            row.expires_at,
           );
         }
 
@@ -3016,13 +3635,16 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
         // A gate can NEVER be stolen from a live owner process (Worker or Recovery).
         // Under Milestone 2.4A.13 (F-01), a WORKER can NEVER steal a gate held by RECOVERY even if crashed.
         if (!isSameOwner) {
-          if (row.holder_type === "RECOVERY" && params.holderType === "WORKER") {
+          if (
+            row.holder_type === "RECOVERY" &&
+            params.holderType === "WORKER"
+          ) {
             throw new TenantLaunchGateConflictError(
               params.runId,
               row.holder_type,
               row.holder_id,
               row.expires_at,
-              `Tenant launch gate for run '${params.runId}' was held by recovery supervisor '${row.holder_id}'; worker acquisition refused fail-closed.`
+              `Tenant launch gate for run '${params.runId}' was held by recovery supervisor '${row.holder_id}'; worker acquisition refused fail-closed.`,
             );
           }
 
@@ -3035,7 +3657,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
                 row.holder_type,
                 row.holder_id,
                 row.expires_at,
-                `Worker '${row.holder_id}' process identity is unknown or unrecorded; tenant launch gate stealing refused fail-closed.`
+                `Worker '${row.holder_id}' process identity is unknown or unrecorded; tenant launch gate stealing refused fail-closed.`,
               );
             }
             let isAlive = true;
@@ -3050,7 +3672,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
                 row.holder_type,
                 row.holder_id,
                 row.expires_at,
-                `Worker '${row.holder_id}' (PID ${pid}) is still alive; tenant launch gate stealing refused.`
+                `Worker '${row.holder_id}' (PID ${pid}) is still alive; tenant launch gate stealing refused.`,
               );
             }
           } else if (row.holder_type === "RECOVERY") {
@@ -3062,7 +3684,7 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
                 row.holder_type,
                 row.holder_id,
                 row.expires_at,
-                `Recovery supervisor '${row.holder_id}' process identity is unknown or unrecorded; tenant launch gate stealing refused fail-closed.`
+                `Recovery supervisor '${row.holder_id}' process identity is unknown or unrecorded; tenant launch gate stealing refused fail-closed.`,
               );
             }
             let isAlive = true;
@@ -3077,19 +3699,25 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
                 row.holder_type,
                 row.holder_id,
                 row.expires_at,
-                `Recovery supervisor '${row.holder_id}' (PID ${pid}) is still alive; tenant launch gate stealing refused.`
+                `Recovery supervisor '${row.holder_id}' (PID ${pid}) is still alive; tenant launch gate stealing refused.`,
               );
             }
 
             // In addition to process liveness, check supervisor lease fencing per Requirement 5
-            const activeSupervisorLease = this.findActiveSupervisorLease(params.runId, params.nowIso);
-            if (activeSupervisorLease && activeSupervisorLease.supervisorId === row.holder_id) {
+            const activeSupervisorLease = this.findActiveSupervisorLease(
+              params.runId,
+              params.nowIso,
+            );
+            if (
+              activeSupervisorLease &&
+              activeSupervisorLease.supervisorId === row.holder_id
+            ) {
               throw new TenantLaunchGateConflictError(
                 params.runId,
                 row.holder_type,
                 row.holder_id,
                 row.expires_at,
-                `Recovery supervisor '${row.holder_id}' lease is still active; tenant launch gate stealing refused.`
+                `Recovery supervisor '${row.holder_id}' lease is still active; tenant launch gate stealing refused.`,
               );
             }
           }
@@ -3098,7 +3726,8 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     }
 
     this.db
-      .prepare(`
+      .prepare(
+        `
         INSERT INTO tenant_launch_gates (run_id, holder_type, holder_id, lease_id, token, acquired_at, expires_at, state, owner_pid)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'ACQUIRED', ?)
         ON CONFLICT(run_id) DO UPDATE SET
@@ -3111,8 +3740,18 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
           released_at = NULL,
           state = 'ACQUIRED',
           owner_pid = excluded.owner_pid
-      `)
-      .run(params.runId, params.holderType, params.holderId, params.leaseId, token, params.nowIso, expiresAt, ownerPid);
+      `,
+      )
+      .run(
+        params.runId,
+        params.holderType,
+        params.holderId,
+        params.leaseId,
+        token,
+        params.nowIso,
+        expiresAt,
+        ownerPid,
+      );
 
     return {
       runId: params.runId,
@@ -3133,11 +3772,13 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     nowIso: string;
   }): void {
     this.db
-      .prepare(`
+      .prepare(
+        `
         UPDATE tenant_launch_gates
         SET state = 'RELEASED', released_at = ?
         WHERE run_id = ? AND token = ? AND (state = 'ACQUIRED' OR state = 'QUIESCED')
-      `)
+      `,
+      )
       .run(params.nowIso, params.runId, params.token);
   }
 
@@ -3147,24 +3788,33 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     nowIso: string;
   }): void {
     const res = this.db
-      .prepare(`
+      .prepare(
+        `
         UPDATE tenant_launch_gates
         SET state = 'QUIESCED', released_at = NULL
         WHERE run_id = ? AND token = ? AND holder_type = 'RECOVERY' AND state = 'ACQUIRED'
-      `)
+      `,
+      )
       .run(params.runId, params.token);
 
     if (res.changes === 0) {
       const row = this.db
         .prepare(`SELECT * FROM tenant_launch_gates WHERE run_id = ?`)
-        .get(params.runId) as { token: string; holder_type: string; state: string } | undefined;
-      if (!row || row.token !== params.token || row.holder_type !== "RECOVERY" || row.state !== "QUIESCED") {
+        .get(params.runId) as
+        | { token: string; holder_type: string; state: string }
+        | undefined;
+      if (
+        !row ||
+        row.token !== params.token ||
+        row.holder_type !== "RECOVERY" ||
+        row.state !== "QUIESCED"
+      ) {
         throw new TenantLaunchGateConflictError(
           params.runId,
           row?.holder_type ?? "UNKNOWN",
-          row ? (row as any).holder_id ?? "unknown" : "unknown",
+          row ? ((row as any).holder_id ?? "unknown") : "unknown",
           params.nowIso,
-          `Cannot mark tenant launch gate as QUIESCED: invalid token, holderType, incompatible state ('${row?.state ?? "MISSING"}'), or missing gate for run '${params.runId}'.`
+          `Cannot mark tenant launch gate as QUIESCED: invalid token, holderType, incompatible state ('${row?.state ?? "MISSING"}'), or missing gate for run '${params.runId}'.`,
         );
       }
     }
@@ -3176,32 +3826,40 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
     nowIso: string;
     reason?: string;
   }): void {
-    const existing = this.db.prepare(`SELECT * FROM tenant_launch_gates WHERE run_id = ?`).get(params.runId) as any;
+    const existing = this.db
+      .prepare(`SELECT * FROM tenant_launch_gates WHERE run_id = ?`)
+      .get(params.runId) as any;
     if (existing) {
       if (params.token) {
         this.db
-          .prepare(`
+          .prepare(
+            `
             UPDATE tenant_launch_gates
             SET state = 'QUARANTINED', released_at = ?
             WHERE run_id = ? AND token = ?
-          `)
+          `,
+          )
           .run(params.nowIso, params.runId, params.token);
       } else {
         this.db
-          .prepare(`
+          .prepare(
+            `
             UPDATE tenant_launch_gates
             SET state = 'QUARANTINED', released_at = ?
             WHERE run_id = ?
-          `)
+          `,
+          )
           .run(params.nowIso, params.runId);
       }
     } else {
       const token = crypto.randomUUID();
       this.db
-        .prepare(`
+        .prepare(
+          `
           INSERT INTO tenant_launch_gates (run_id, holder_type, holder_id, lease_id, token, acquired_at, expires_at, state, released_at)
           VALUES (?, 'QUARANTINE', 'quarantine', 'quarantine', ?, ?, ?, 'QUARANTINED', ?)
-        `)
+        `,
+        )
         .run(params.runId, token, params.nowIso, params.nowIso, params.nowIso);
     }
   }
@@ -3227,7 +3885,9 @@ export class SqliteStorageTransaction implements StorageTransaction, MutationInt
 
   listTenantLaunchGates(): readonly TenantLaunchGate[] {
     const rows = this.db
-      .prepare(`SELECT * FROM tenant_launch_gates ORDER BY acquired_at ASC, run_id ASC`)
+      .prepare(
+        `SELECT * FROM tenant_launch_gates ORDER BY acquired_at ASC, run_id ASC`,
+      )
       .all() as any[];
     return rows.map((row) => ({
       runId: row.run_id,
@@ -3248,7 +3908,9 @@ export interface SqliteStateStoreOptions {
   readonly isProcessAlive?: (pid: number) => boolean;
 }
 
-export class SqliteStateStore implements StateStorePort, MutationIntentStorePort, ScopedMemoryStorePort {
+export class SqliteStateStore
+  implements StateStorePort, MutationIntentStorePort, ScopedMemoryStorePort
+{
   private scopedMemoryStore?: SqliteScopedMemoryStore;
   private traceStore?: SqliteTraceStore;
   private telemetry?: EmeraldLifecycleTelemetry;
@@ -3259,20 +3921,28 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
   private readonly db: DatabaseSync;
   private readonly dbLocation?: string;
   private readonly isProcessAlive: (pid: number) => boolean;
+  private readonly now: () => number;
 
   constructor(
     dbOrConfig?: DatabaseSync | (SqliteClientConfig & SqliteStateStoreOptions),
-    options?: SqliteStateStoreOptions
+    options?: SqliteStateStoreOptions,
+    now: () => number = Date.now,
   ) {
     if (dbOrConfig && typeof (dbOrConfig as DatabaseSync).exec === "function") {
       this.db = dbOrConfig as DatabaseSync;
       this.isProcessAlive = options?.isProcessAlive ?? defaultIsProcessAlive;
     } else {
-      const config = dbOrConfig as (SqliteClientConfig & SqliteStateStoreOptions) | undefined;
+      const config = dbOrConfig as
+        | (SqliteClientConfig & SqliteStateStoreOptions)
+        | undefined;
       this.db = createSqliteClient(config);
       this.dbLocation = config?.location;
-      this.isProcessAlive = config?.isProcessAlive ?? options?.isProcessAlive ?? defaultIsProcessAlive;
+      this.isProcessAlive =
+        config?.isProcessAlive ??
+        options?.isProcessAlive ??
+        defaultIsProcessAlive;
     }
+    this.now = now;
   }
 
   transaction<T>(operation: (tx: StorageTransaction) => T): T {
@@ -3280,8 +3950,11 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     try {
       this.db.exec("BEGIN IMMEDIATE;");
     } catch (beginErr: unknown) {
-      const msg = beginErr instanceof Error ? beginErr.message : String(beginErr);
-      const isBusy = msg.includes("SQLITE_BUSY") || msg.toLowerCase().includes("database is locked");
+      const msg =
+        beginErr instanceof Error ? beginErr.message : String(beginErr);
+      const isBusy =
+        msg.includes("SQLITE_BUSY") ||
+        msg.toLowerCase().includes("database is locked");
       this.telemetry?.recordSqliteOperation({
         operation: "transaction.begin",
         status: isBusy ? "busy" : "error",
@@ -3290,7 +3963,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
       throw beginErr;
     }
     try {
-      const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive);
+      const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive, this.now);
       const result = operation(tx);
       this.db.exec("COMMIT;");
       this.telemetry?.recordSqliteOperation({
@@ -3306,7 +3979,9 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
         // Rollback might fail if transaction already aborted by SQLite constraint
       }
       const msg = error instanceof Error ? error.message : String(error);
-      const isBusy = msg.includes("SQLITE_BUSY") || msg.toLowerCase().includes("database is locked");
+      const isBusy =
+        msg.includes("SQLITE_BUSY") ||
+        msg.toLowerCase().includes("database is locked");
       this.telemetry?.recordSqliteOperation({
         operation: "transaction",
         status: isBusy ? "busy" : "error",
@@ -3362,7 +4037,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
 
   getInferenceTelemetryForRun(
     runId: string,
-    options?: { tenantId?: string; limit?: number }
+    options?: { tenantId?: string; limit?: number },
   ): readonly PersistedEvent<ModelInferenceTelemetryPayload>[] {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.getInferenceTelemetryForRun(runId, options);
@@ -3377,7 +4052,10 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     return new SqliteTaskStore(this.db).listTasks(options);
   }
 
-  getTaskById(taskId: string, tenantId: string): import("../../transport/http/api-contracts.js").TaskSummary | null {
+  getTaskById(
+    taskId: string,
+    tenantId: string,
+  ): import("../../transport/http/api-contracts.js").TaskSummary | null {
     return new SqliteTaskStore(this.db).getTaskById(taskId, tenantId);
   }
 
@@ -3405,17 +4083,33 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     return tx.findContractsByHash(contentHash);
   }
 
-  findContractsByTaskId(taskId: string, status?: ContractStatus): readonly MissionContract[] {
+  findContractsByTaskId(
+    taskId: string,
+    status?: ContractStatus,
+  ): readonly MissionContract[] {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.findContractsByTaskId(taskId, status);
   }
 
-  activateContract(contractId: string, version: number, activatedAt?: string): MissionContract {
-    return this.transaction((tx) => tx.activateContract(contractId, version, activatedAt));
+  activateContract(
+    contractId: string,
+    version: number,
+    activatedAt?: string,
+  ): MissionContract {
+    return this.transaction((tx) =>
+      tx.activateContract(contractId, version, activatedAt),
+    );
   }
 
-  revokeContract(contractId: string, version: number, reason?: string, revokedAt?: string): MissionContract {
-    return this.transaction((tx) => tx.revokeContract(contractId, version, reason, revokedAt));
+  revokeContract(
+    contractId: string,
+    version: number,
+    reason?: string,
+    revokedAt?: string,
+  ): MissionContract {
+    return this.transaction((tx) =>
+      tx.revokeContract(contractId, version, reason, revokedAt),
+    );
   }
 
   updateContractLifecycle(contract: MissionContract): void {
@@ -3432,7 +4126,10 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     return tx.getActionsForRun(runId);
   }
 
-  getActionBySequence(runId: string, sequenceNumber: number): ActionSnapshot | null {
+  getActionBySequence(
+    runId: string,
+    sequenceNumber: number,
+  ): ActionSnapshot | null {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.getActionBySequence(runId, sequenceNumber);
   }
@@ -3447,7 +4144,10 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     return tx.getAttemptsForAction(actionId);
   }
 
-  getAttemptByNumber(actionId: string, attemptNumber: number): AttemptSnapshot | null {
+  getAttemptByNumber(
+    actionId: string,
+    attemptNumber: number,
+  ): AttemptSnapshot | null {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.getAttemptByNumber(actionId, attemptNumber);
   }
@@ -3477,7 +4177,10 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     return tx.getSupervisorLease(leaseId);
   }
 
-  findActiveSupervisorLease(runId: string, nowIso?: string): SupervisorLease | null {
+  findActiveSupervisorLease(
+    runId: string,
+    nowIso?: string,
+  ): SupervisorLease | null {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.findActiveSupervisorLease(runId, nowIso);
   }
@@ -3487,9 +4190,17 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     return tx.getSupervisorLeasesForRun(runId);
   }
 
-  releaseSupervisorLease(leaseId: string, nowIso?: string, fencing?: SupervisorFencingCheck): void {
+  releaseSupervisorLease(
+    leaseId: string,
+    nowIso?: string,
+    fencing?: SupervisorFencingCheck,
+  ): void {
     this.transaction((tx) => {
-      tx.releaseSupervisorLease(leaseId, nowIso ?? new Date().toISOString(), fencing);
+      tx.releaseSupervisorLease(
+        leaseId,
+        nowIso ?? new Date().toISOString(),
+        fencing,
+      );
     });
   }
 
@@ -3529,23 +4240,34 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     return tx.getIntentsForRun(runId);
   }
 
-  getIntentsForPath(runId: string, relativePath: string): readonly MutationIntent[] {
+  getIntentsForPath(
+    runId: string,
+    relativePath: string,
+  ): readonly MutationIntent[] {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.getIntentsForPath(runId, relativePath);
   }
 
-  getLatestIntentForPath(runId: string, relativePath: string): MutationIntent | null {
+  getLatestIntentForPath(
+    runId: string,
+    relativePath: string,
+  ): MutationIntent | null {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.getLatestIntentForPath(runId, relativePath);
   }
 
-  transitionMutationStatus(params: TransitionMutationStatusParams): PersistedEvent {
+  transitionMutationStatus(
+    params: TransitionMutationStatusParams,
+  ): PersistedEvent {
     return this.transaction((tx) => {
       return tx.transitionMutationStatus(params);
     });
   }
 
-  recordRunRollback(rollback: RunRollback, pathProgressList: readonly PathRollbackProgress[]): void {
+  recordRunRollback(
+    rollback: RunRollback,
+    pathProgressList: readonly PathRollbackProgress[],
+  ): void {
     this.transaction((tx) => {
       tx.recordRunRollback(rollback, pathProgressList);
     });
@@ -3566,14 +4288,17 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     runId: string,
     status: RunRollbackStatus,
     completedAt?: number | null,
-    conflictDetails?: string | null
+    conflictDetails?: string | null,
   ): void {
     this.transaction((tx) => {
       tx.updateRunRollbackStatus(runId, status, completedAt, conflictDetails);
     });
   }
 
-  getPathRollbackProgress(runId: string, relativePath: string): PathRollbackProgress | null {
+  getPathRollbackProgress(
+    runId: string,
+    relativePath: string,
+  ): PathRollbackProgress | null {
     const tx = new SqliteStorageTransaction(this.db);
     return tx.getPathRollbackProgress(runId, relativePath);
   }
@@ -3588,10 +4313,16 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     relativePath: string,
     status: PathRollbackStatus,
     errorMessage?: string | null,
-    nowMs?: number
+    nowMs?: number,
   ): void {
     this.transaction((tx) => {
-      tx.updatePathRollbackProgress(runId, relativePath, status, errorMessage, nowMs);
+      tx.updatePathRollbackProgress(
+        runId,
+        relativePath,
+        status,
+        errorMessage,
+        nowMs,
+      );
     });
   }
 
@@ -3619,12 +4350,19 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     });
   }
 
-  validateSupervisorFencing(runId: string, fencing: SupervisorFencingCheck): void {
-    const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive);
+  validateSupervisorFencing(
+    runId: string,
+    fencing: SupervisorFencingCheck,
+  ): void {
+    const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive, this.now);
     tx.validateSupervisorFencing(runId, fencing);
   }
 
-  bindRunWorkspace(runId: string, workspaceRoot: string, nowIso: string): string {
+  bindRunWorkspace(
+    runId: string,
+    workspaceRoot: string,
+    nowIso: string,
+  ): string {
     if (!this.getRun(runId)) {
       throw new Error(`Run '${runId}' not found`);
     }
@@ -3634,7 +4372,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     this.db
       .prepare(
         `INSERT INTO run_workspace_bindings (run_id, workspace_root, bound_at)
-         VALUES (?, ?, ?) ON CONFLICT(run_id) DO NOTHING`
+         VALUES (?, ?, ?) ON CONFLICT(run_id) DO NOTHING`,
       )
       .run(runId, workspaceRoot, nowIso);
     const bound = this.getRunWorkspaceBinding(runId) as string;
@@ -3646,7 +4384,9 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
 
   getRunWorkspaceBinding(runId: string): string | null {
     const row = this.db
-      .prepare(`SELECT workspace_root FROM run_workspace_bindings WHERE run_id = ?`)
+      .prepare(
+        `SELECT workspace_root FROM run_workspace_bindings WHERE run_id = ?`,
+      )
       .get(runId) as { workspace_root: string } | undefined;
     return row ? row.workspace_root : null;
   }
@@ -3693,12 +4433,12 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
   }
 
   getTenantLaunchGate(runId: string): TenantLaunchGate | null {
-    const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive);
+    const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive, this.now);
     return tx.getTenantLaunchGate(runId);
   }
 
   listTenantLaunchGates(): readonly TenantLaunchGate[] {
-    const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive);
+    const tx = new SqliteStorageTransaction(this.db, this.isProcessAlive, this.now);
     return tx.listTenantLaunchGates();
   }
 
@@ -3723,7 +4463,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
   getMemoryEntry(
     id: string,
     identity: MemoryScopeIdentity,
-    options?: { readonly nowIso?: string; readonly allowExpired?: boolean }
+    options?: { readonly nowIso?: string; readonly allowExpired?: boolean },
   ): MemoryEntry | null {
     return this.getScopedMemoryStore().getMemoryEntry(id, identity, options);
   }
@@ -3752,7 +4492,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
           operation, parameters_json, parameters_hash, risk_level, justification,
           status, single_use, requested_at, expires_at, decided_at,
           consumed_at, consumed_by_run_id, approver, decision_reason
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.approvalId,
@@ -3774,7 +4514,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
         record.consumedAt ?? null,
         record.consumedByRunId ?? null,
         record.approver ?? null,
-        record.decisionReason ?? null
+        record.decisionReason ?? null,
       );
   }
 
@@ -3811,7 +4551,9 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     const rows = this.db
-      .prepare(`SELECT * FROM approval_requests ${where} ORDER BY requested_at ASC, approval_id ASC`)
+      .prepare(
+        `SELECT * FROM approval_requests ${where} ORDER BY requested_at ASC, approval_id ASC`,
+      )
       .all(...(args as any[])) as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapApprovalRow(r));
   }
@@ -3828,7 +4570,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
       .prepare(
         `UPDATE approval_requests
            SET status = ?, approver = COALESCE(?, approver), decision_reason = COALESCE(?, decision_reason), decided_at = COALESCE(?, decided_at)
-         WHERE approval_id = ? AND status = ?`
+         WHERE approval_id = ? AND status = ?`,
       )
       .run(
         params.nextStatus,
@@ -3836,7 +4578,7 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
         params.decisionReason ?? null,
         params.decidedAt ?? null,
         params.approvalId,
-        params.expectedStatus
+        params.expectedStatus,
       ) as { changes: number };
     if (res.changes === 0) return null;
     return this.getApprovalRequest(params.approvalId);
@@ -3851,9 +4593,11 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
       .prepare(
         `UPDATE approval_requests
            SET status = 'CONSUMED', consumed_at = ?, consumed_by_run_id = ?
-         WHERE approval_id = ? AND status = 'APPROVED' AND single_use = 1`
+         WHERE approval_id = ? AND status = 'APPROVED' AND single_use = 1`,
       )
-      .run(params.consumedAt, params.consumedByRunId, params.approvalId) as { changes: number };
+      .run(params.consumedAt, params.consumedByRunId, params.approvalId) as {
+      changes: number;
+    };
     if (res.changes === 0) return null;
     return this.getApprovalRequest(params.approvalId);
   }
@@ -3867,7 +4611,10 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
       contractHash: String(row.contract_hash ?? ""),
       ...(row.action_id ? { actionId: String(row.action_id) } : {}),
       operation: String(row.operation),
-      parameters: JSON.parse(String(row.parameters_json ?? "{}")) as Record<string, unknown>,
+      parameters: JSON.parse(String(row.parameters_json ?? "{}")) as Record<
+        string,
+        unknown
+      >,
       parametersHash: String(row.parameters_hash),
       riskLevel: String(row.risk_level) as DurableApprovalRecord["riskLevel"],
       justification: String(row.justification),
@@ -3877,9 +4624,13 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
       ...(row.expires_at ? { expiresAt: String(row.expires_at) } : {}),
       ...(row.decided_at ? { decidedAt: String(row.decided_at) } : {}),
       ...(row.consumed_at ? { consumedAt: String(row.consumed_at) } : {}),
-      ...(row.consumed_by_run_id ? { consumedByRunId: String(row.consumed_by_run_id) } : {}),
+      ...(row.consumed_by_run_id
+        ? { consumedByRunId: String(row.consumed_by_run_id) }
+        : {}),
       ...(row.approver ? { approver: String(row.approver) } : {}),
-      ...(row.decision_reason ? { decisionReason: String(row.decision_reason) } : {}),
+      ...(row.decision_reason
+        ? { decisionReason: String(row.decision_reason) }
+        : {}),
     };
   }
 
@@ -3893,8 +4644,12 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     readonly approvalsByStatus: Readonly<Record<string, number>>;
     readonly modelSpendUsd: number;
   } {
-    const taskRow = this.db.prepare(`SELECT COUNT(*) AS cnt FROM tasks`).get() as { cnt?: number } | undefined;
-    const runRows = this.db.prepare(`SELECT status, COUNT(*) AS cnt FROM runs GROUP BY status`).all() as Array<{ status?: string; cnt?: number }>;
+    const taskRow = this.db
+      .prepare(`SELECT COUNT(*) AS cnt FROM tasks`)
+      .get() as { cnt?: number } | undefined;
+    const runRows = this.db
+      .prepare(`SELECT status, COUNT(*) AS cnt FROM runs GROUP BY status`)
+      .all() as Array<{ status?: string; cnt?: number }>;
     const runsByStatus: Record<string, number> = {};
     for (const row of runRows) {
       if (typeof row.status === "string" && row.status.length > 0) {
@@ -3909,12 +4664,20 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
       REVIEWER: 0,
     };
     try {
-      const roleRuns = this.db.prepare(`
+      const roleRuns = this.db
+        .prepare(
+          `
         SELECT t.title, r.created_at, r.updated_at
         FROM tasks t
         JOIN runs r ON t.task_id = r.task_id
         WHERE t.task_id LIKE '%__sub__%'
-      `).all() as Array<{ title?: string; created_at?: string; updated_at?: string }>;
+      `,
+        )
+        .all() as Array<{
+        title?: string;
+        created_at?: string;
+        updated_at?: string;
+      }>;
       for (const row of roleRuns) {
         const title = row.title ?? "";
         let role = "";
@@ -3923,22 +4686,39 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
         else if (title.includes("TESTER")) role = "TESTER";
         else if (title.includes("REVIEWER")) role = "REVIEWER";
         if (role && row.created_at && row.updated_at) {
-          const dur = Math.max(0, (new Date(row.updated_at).getTime() - new Date(row.created_at).getTime()) / 1000);
-          roleDurations[role] = dur;
+          const dur = Math.max(
+            0,
+            (new Date(row.updated_at).getTime() -
+              new Date(row.created_at).getTime()) /
+              1000,
+          );
+          if (Number.isFinite(dur)) {
+            roleDurations[role] = (roleDurations[role] ?? 0) + dur;
+          }
         }
       }
     } catch {}
 
-    const verificationsByStatus: Record<string, number> = { PASSED: 0, FAILED: 0 };
+    const verificationsByStatus: Record<string, number> = {
+      PASSED: 0,
+      FAILED: 0,
+    };
     try {
-      const verifRows = this.db.prepare(`
+      const verifRows = this.db
+        .prepare(
+          `
         SELECT payload FROM run_events WHERE event_type = 'verification.completed'
-      `).all() as Array<{ payload?: string }>;
+      `,
+        )
+        .all() as Array<{ payload?: string }>;
       for (const row of verifRows) {
         if (row.payload) {
           try {
             const p = JSON.parse(row.payload);
-            const s = p.status === 'PASSED' ? 'PASSED' : 'FAILED';
+            const s =
+              p.status === "VERIFIED" || p.status === "PASSED"
+                ? "PASSED"
+                : "FAILED";
             verificationsByStatus[s] = (verificationsByStatus[s] || 0) + 1;
           } catch {}
         }
@@ -3948,14 +4728,18 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
     const repairsByCategory: Record<string, number> = {};
     let repairAttemptsCount = 0;
     try {
-      const repairRows = this.db.prepare(`
+      const repairRows = this.db
+        .prepare(
+          `
         SELECT payload FROM run_events WHERE event_type = 'repair.attempt'
-      `).all() as Array<{ payload?: string }>;
+      `,
+        )
+        .all() as Array<{ payload?: string }>;
       for (const row of repairRows) {
         if (row.payload) {
           try {
             const p = JSON.parse(row.payload);
-            const cat = String(p.feedbackCategory || 'assertion_failure');
+            const cat = String(p.feedbackCategory || "assertion_failure");
             repairsByCategory[cat] = (repairsByCategory[cat] || 0) + 1;
             repairAttemptsCount++;
           } catch {}
@@ -3963,11 +4747,19 @@ export class SqliteStateStore implements StateStorePort, MutationIntentStorePort
       }
     } catch {}
 
-    const approvalsByStatus: Record<string, number> = { PENDING: 0, APPROVED: 0, REJECTED: 0 };
+    const approvalsByStatus: Record<string, number> = {
+      PENDING: 0,
+      APPROVED: 0,
+      REJECTED: 0,
+    };
     try {
-      const apprRows = this.db.prepare(`
+      const apprRows = this.db
+        .prepare(
+          `
         SELECT status, COUNT(*) AS cnt FROM approval_requests GROUP BY status
-      `).all() as Array<{ status?: string; cnt?: number }>;
+      `,
+        )
+        .all() as Array<{ status?: string; cnt?: number }>;
       for (const row of apprRows) {
         if (typeof row.status === "string" && row.status.length > 0) {
           approvalsByStatus[row.status] = Number(row.cnt ?? 0);

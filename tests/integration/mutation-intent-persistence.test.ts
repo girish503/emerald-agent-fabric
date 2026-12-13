@@ -558,37 +558,44 @@ describe("Phase 48AE: Mutation Intent Persistence Seam Integration Tests", () =>
     };
     store.recordIntent(intent);
 
-    // Insert an existing event with a collision token to force event insertion failure
-    const collisionToken = "COLLISION_DEDUP_TOKEN_000000000000000000000000000000000000000000000";
-    db.prepare(`
-      INSERT INTO run_events (event_id, run_id, sequence, timestamp, event_type, schema_version, producer, payload, dedup_token)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run("evt-prior-collision", TEST_RUN_ID, 999, "2026-10-28T00:00:00Z", "test.event", 1, "TEST", "{}", collisionToken);
+    // Force a real INSERT failure at the storage boundary. A dedup-token collision is not a failure:
+    // appendEvent intentionally returns the existing event for a duplicate token (idempotent retry).
+    db.exec(`
+      CREATE TRIGGER forced_event_insertion_failure
+      BEFORE INSERT ON run_events
+      BEGIN
+        SELECT RAISE(ABORT, 'forced event insertion failure');
+      END;
+    `);
 
-    // Now attempt transition with the colliding token -> appendEvent will throw SQLite UNIQUE constraint failed on dedup_token
-    expect(() => {
-      store.transitionMutationStatus({
-        mutationId: "mut-req11-01",
-        fromStatus: "RECORDED",
-        toStatus: "SNAPSHOT_WRITTEN",
-        event: {
-          eventId: "evt-failed-01",
-          runId: TEST_RUN_ID,
-          timestamp: new Date().toISOString(),
-          eventType: "file.snapshot_written",
-          schemaVersion: 1,
-          producer: "MUTATION_ENGINE",
-          payload: {},
-        },
-        nextDedupToken: collisionToken, // Collides with existing event!
-        authorityContext: defaultWorkerAuthority,
-      });
-    }).toThrow(/UNIQUE constraint failed/);
+    try {
+      const token2 = computeRecoveryDedupToken(TEST_RUN_ID, "mut-req11-01", "SNAPSHOT_WRITTEN");
+      expect(() => {
+        store.transitionMutationStatus({
+          mutationId: "mut-req11-01",
+          fromStatus: "RECORDED",
+          toStatus: "SNAPSHOT_WRITTEN",
+          event: {
+            eventId: "evt-failed-01",
+            runId: TEST_RUN_ID,
+            timestamp: new Date().toISOString(),
+            eventType: "file.snapshot_written",
+            schemaVersion: 1,
+            producer: "MUTATION_ENGINE",
+            payload: {},
+          },
+          nextDedupToken: token2,
+          authorityContext: defaultWorkerAuthority,
+        });
+      }).toThrow(/forced event insertion failure/);
 
-    // Crucial Invariant: mutation_intents must remain at RECORDED with original token!
-    const unchanged = store.getIntent("mut-req11-01");
-    expect(unchanged?.lifecycleStatus).toBe("RECORDED");
-    expect(unchanged?.recoveryDedupToken).toBe(token1);
+      // Crucial Invariant: mutation_intents must remain at RECORDED with original token!
+      const unchanged = store.getIntent("mut-req11-01");
+      expect(unchanged?.lifecycleStatus).toBe("RECORDED");
+      expect(unchanged?.recoveryDedupToken).toBe(token1);
+    } finally {
+      db.exec(`DROP TRIGGER IF EXISTS forced_event_insertion_failure`);
+    }
   });
 
   // 12. A forced state-update failure does not leave a standalone transition event
@@ -830,8 +837,8 @@ describe("Phase 48AE: Mutation Intent Persistence Seam Integration Tests", () =>
 
     const paths = store.listPathRollbackProgress(TEST_RUN_ID);
     expect(paths.length).toBe(2);
-    expect(paths[0].relativePath).toBe("src/index.ts");
-    expect(paths[1].relativePath).toBe("src/utils.ts");
+    expect(paths[0]!.relativePath).toBe("src/index.ts");
+    expect(paths[1]!.relativePath).toBe("src/utils.ts");
   });
 
   // 16. A forced path-progress insertion failure leaves no partial run-level rollback
@@ -957,12 +964,12 @@ describe("Phase 48AE: Mutation Intent Persistence Seam Integration Tests", () =>
 
     const history = store.getIntentsForPath(TEST_RUN_ID, "src/utils.ts");
     expect(history.length).toBe(3);
-    expect(history[0].pathMutationVersion).toBe(1);
-    expect(history[0].mutationId).toBe("mut-order-01");
-    expect(history[1].pathMutationVersion).toBe(2);
-    expect(history[1].mutationId).toBe("mut-order-02");
-    expect(history[2].pathMutationVersion).toBe(3);
-    expect(history[2].mutationId).toBe("mut-order-03");
+    expect(history[0]!.pathMutationVersion).toBe(1);
+    expect(history[0]!.mutationId).toBe("mut-order-01");
+    expect(history[1]!.pathMutationVersion).toBe(2);
+    expect(history[1]!.mutationId).toBe("mut-order-02");
+    expect(history[2]!.pathMutationVersion).toBe(3);
+    expect(history[2]!.mutationId).toBe("mut-order-03");
 
     const latest = store.getLatestIntentForPath(TEST_RUN_ID, "src/utils.ts");
     expect(latest?.mutationId).toBe("mut-order-03");

@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import path from "node:path";
 import fs from "node:fs/promises";
-import fsSync from "node:fs";
 import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
@@ -57,7 +56,7 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
     // 3. Verify authoritative fixture content and initial hash for EAF-BM-02
     const runner = new Phase43BenchmarkRunner();
     const task = runner.getTask("EAF-BM-02");
-    const initialHexJs = task.initialFiles["src/hex.js"];
+    const initialHexJs = task.initialFiles["src/hex.js"]!;
     expect(initialHexJs).toBeDefined();
 
     const initialHash = crypto
@@ -78,6 +77,9 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
       // F2P
       const [f2pCmd, ...f2pArgs] = task.failToPass.testCommand;
       let f2pExitCode = 0;
+      if (f2pCmd === undefined) {
+        throw new Error("Missing F2P test command");
+      }
       try {
         await execFileAsync(f2pCmd, f2pArgs, { cwd: tempDir });
       } catch (err: any) {
@@ -88,6 +90,9 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
       // P2P
       const [p2pCmd, ...p2pArgs] = task.passToPass.testCommand;
       let p2pExitCode = 0;
+      if (p2pCmd === undefined) {
+        throw new Error("Missing P2P test command");
+      }
       try {
         await execFileAsync(p2pCmd, p2pArgs, { cwd: tempDir });
       } catch (err: any) {
@@ -191,7 +196,7 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
       // 3. Setup Benchmark Runner
       const runner = new Phase43BenchmarkRunner();
       const task = runner.getTask("EAF-BM-02");
-      const initialTargetContent = task.initialFiles["src/hex.js"];
+      const initialTargetContent = task.initialFiles["src/hex.js"]!;
       const initialTargetHash = crypto
         .createHash("sha256")
         .update(initialTargetContent, "utf8")
@@ -290,7 +295,7 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
       const editActions = stepTranscript.filter((s) => s.toolName === "edit_file");
 
       // Analyze proposal rejections
-      const rejectionSteps = stepTranscript.filter((s) => s.proposalValid === false);
+      
       const overwriteRejections = stepTranscript.filter(
         (s) => s.rejectionReason === "DISALLOWED_FILE_OVERWRITE"
       );
@@ -508,8 +513,8 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
         },
         postPassLatchTelemetry: {
           isLatched: isLatchActivated,
-          latchedAtStep: latchSnapshot?.activationStep ?? null,
-          latchedTimestamp: latchSnapshot?.activationTimestamp ?? null,
+          latchedAtStep: latchSnapshot?.activationEvent?.stepNumber ?? null,
+          latchedTimestamp: latchSnapshot?.activationEvent?.timestamp ?? null,
           protectedPaths: latchedProtectedPaths,
           cleanRoomVerified: latchSnapshot?.cleanRoomVerified ?? false,
           postPassMutationProposalsCount: postPassMutationRejections.length,
@@ -594,7 +599,7 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
           stageD_evidence: {
             bundleId: result.evidenceBundle.bundleId,
             provenanceRoot: result.evidenceBundle.provenanceRoot,
-            signaturesCount: result.evidenceBundle.signatures.length,
+            signaturesCount: result.evidenceBundle.signatures?.length ?? 0,
             eventsCount: result.evidenceBundle.events.length,
             offlineAuditStatus: independentAudit.status,
             thresholdSatisfied: independentAudit.thresholdSatisfied,
@@ -618,7 +623,7 @@ describe("Phase 48Q — Single Live Trial: Governed Repair of EAF-BM-02 with 3B 
 
       // Basic sanity assertions
       expect(result.evidenceBundle).toBeDefined();
-      expect(result.evidenceBundle.signatures.length).toBeGreaterThanOrEqual(2);
+      expect(result.evidenceBundle.signatures?.length ?? 0).toBeGreaterThanOrEqual(2);
       expect(independentAudit.status).toBe("VERIFIED");
     },
     2400000 // 40 minute vitest timeout

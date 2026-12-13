@@ -140,6 +140,103 @@ describe("Idea 3 Phase 2 — Model Gateway Hardening", () => {
       const res = await provider.generate(makeRequest({ model: "qwen2.5:1.5b" }));
       expect(calledUrl).toBe("http://127.0.0.1:8000/v1/chat/completions");
       expect(res.outputText).toBe("ok");
+      expect(res.costUsd).toBeGreaterThan(0);
+      expect(res.providerMetadata?.provider).toBe("local-vllm");
+      expect(res.providerMetadata?.costUsd).toBe(res.costUsd);
+    });
+
+    it("OpenAICompatibleModelProvider passes maxOutputTokens=2048 without 1024 clamping and forwards provider/costUsd to LiveAgentBrain", async () => {
+      const capturedBodies: Array<Record<string, unknown>> = [];
+      const provider = new OpenAICompatibleModelProvider({
+        providerName: "groq",
+        baseURL: "http://127.0.0.1:8000/v1",
+        apiKey: "local-dummy-token",
+        defaultModel: "llama-3.3-70b-versatile",
+        allowedModels: ["llama-3.3-70b-versatile"],
+        spendCapUsd: 1,
+        fetch: async (_url, init) => {
+          capturedBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({ isGoalReached: true, proposalId: "p-1", rationale: "done" }),
+                  },
+                  finish_reason: "stop",
+                },
+              ],
+              usage: { prompt_tokens: 1000, completion_tokens: 500, total_tokens: 1500 },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+
+      const brain = new LiveAgentBrain({
+        modelProvider: provider,
+        model: "llama-3.3-70b-versatile",
+      });
+      const observations: Observation[] = [
+        {
+          observationId: "obs-compat-1",
+          category: "RUN_STATE",
+          provenance: {
+            entityKind: "Run",
+            entityId: "run-compat-1",
+            runId: "run-compat-1",
+            timestamp: "2026-11-26T10:00:00.000Z",
+            isAuthoritativeRuntimeFact: true,
+          },
+          freshness: "CURRENT",
+          priority: 100,
+          content: { status: "RUNNING" },
+          contentHash: "a".repeat(64),
+          estimatedTokens: 10,
+          estimatedBytes: 32,
+          isMandatory: true,
+        },
+      ];
+      const snapshot: ContextSnapshot = {
+        snapshotId: "snap-compat-1",
+        runId: "run-compat-1",
+        taskId: "task-compat-1",
+        policyVersion: "context-policy-v1",
+        createdAt: "2026-11-26T10:00:00.000Z",
+        budget: DEFAULT_CONTEXT_BUDGET,
+        observations,
+        omittedObservationsCount: 0,
+        omittedObservationsSummary: [],
+        totalEstimatedTokens: 10,
+        totalBytes: 32,
+        contextHash: computeContextHash({
+          runId: "run-compat-1",
+          taskId: "task-compat-1",
+          policyVersion: "context-policy-v1",
+          budget: DEFAULT_CONTEXT_BUDGET,
+          observations,
+        }),
+      };
+
+      const result = await brain.proposeAction({
+        runId: "run-compat-1",
+        contextSnapshot: snapshot,
+        availableTools: [READ_FILE_TOOL],
+        sequenceNumber: 1,
+      });
+
+      expect(capturedBodies[0]?.max_tokens).toBe(2048);
+      expect(result.finishReason).toBe("GOAL_REACHED");
+      expect(result.modelMetadata?.providerName).toBe("groq");
+      expect(result.modelMetadata?.costUsd).toBeGreaterThan(0);
+
+      await provider.generate(
+        makeRequest({
+          model: "llama-3.3-70b-versatile",
+          generation: { maxOutputTokens: 8192 },
+        })
+      );
+      expect(capturedBodies[1]?.max_tokens).toBe(4096);
     });
 
     it("OllamaModelProvider under EMERALD_STRICT_ENV_CONFIG=true fails closed if OLLAMA_BASE_URL is unset", async () => {

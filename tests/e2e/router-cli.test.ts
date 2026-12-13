@@ -17,7 +17,23 @@ describe("emerald router (one-shot durable Task Router commands)", () => {
     return JSON.parse(r.output);
   };
   const submit = (key: string, extra: string[] = []) =>
-    json(["router", "submit", "--db", db, "--key", key, "--operation", "sum", "--input", "[1,2]", ...extra]);
+      json([
+        "router",
+        "submit",
+        "--db",
+        db,
+        "--key",
+        key,
+        "--operation",
+        "sum",
+        "--input",
+        "[1,2]",
+        "--verification-spec",
+        JSON.stringify([
+          { specId: `vspec-${key}`, ruleKind: "EXACT_OUTPUT_MATCH", expectedValue: 3 },
+        ]),
+        ...extra,
+      ]);
   const tick = (cap = "1") => json(["router", "tick", "--db", db, "--max-concurrent", cap]);
   const status = (root: string) => json(["router", "status", "--db", db, "--root", root]);
   const runStatus = (runId: string) => {

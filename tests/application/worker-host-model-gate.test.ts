@@ -107,4 +107,107 @@ describe("worker host governed model gate", () => {
     expect(result.errors).toBe(0);
     expect(inventoryCalls).toBe(0);
   });
+
+  it("enforces fail-closed startup configuration for opt-in openai-compatible provider without weakening ollama gate", async () => {
+    const savedEnv: Record<string, string | undefined> = {};
+    const envKeys = [
+      "EMERALD_MODEL_NAME",
+      "EMERALD_MODEL_BASE_URL",
+      "OPENAI_BASE_URL",
+      "EMERALD_API_KEY",
+      "OPENAI_API_KEY",
+      "EMERALD_SPEND_CAP_USD",
+    ];
+    for (const key of envKeys) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    try {
+    const signal = new AbortController().signal;
+    await expect(
+      runWorkerHost({
+        dbPath,
+        once: true,
+        modelProvider: "openai-compatible",
+        physicalProvider: "none",
+        signal,
+        log: () => {},
+      })
+    ).rejects.toThrowError(/explicit model for openai-compatible/);
+
+    await expect(
+      runWorkerHost({
+        dbPath,
+        once: true,
+        modelProvider: "openai-compatible",
+        physicalProvider: "none",
+        model: "llama-3.3-70b-versatile",
+        modelBaseUrl: "",
+        modelApiKey: "dummy-key",
+        spendCapUsd: 1,
+        signal,
+        log: () => {},
+      })
+    ).rejects.toThrowError(/explicit base URL for openai-compatible/);
+
+    await expect(
+      runWorkerHost({
+        dbPath,
+        once: true,
+        modelProvider: "openai-compatible",
+        physicalProvider: "none",
+        model: "llama-3.3-70b-versatile",
+        modelBaseUrl: "http://127.0.0.1:8000/v1",
+        modelApiKey: "",
+        spendCapUsd: 1,
+        signal,
+        log: () => {},
+      })
+    ).rejects.toThrowError(/API key for openai-compatible/);
+
+    await expect(
+      runWorkerHost({
+        dbPath,
+        once: true,
+        modelProvider: "openai-compatible",
+        physicalProvider: "none",
+        model: "llama-3.3-70b-versatile",
+        modelBaseUrl: "http://127.0.0.1:8000/v1",
+        modelApiKey: "dummy-key",
+        spendCapUsd: 0,
+        signal,
+        log: () => {},
+      })
+    ).rejects.toThrowError(/positive spend cap/);
+
+    const logs: WorkerLogRecord[] = [];
+    const ok = await runWorkerHost({
+      dbPath,
+      once: true,
+      modelProvider: "openai-compatible",
+      physicalProvider: "none",
+      model: "llama-3.3-70b-versatile",
+      modelBaseUrl: "http://127.0.0.1:8000/v1",
+      modelApiKey: "dummy-key",
+      spendCapUsd: 1.5,
+      signal,
+      log: (record) => logs.push(record),
+    });
+    expect(ok.errors).toBe(0);
+    expect(logs.find((l) => l.event === "worker.model.configured")).toMatchObject({
+      modelProvider: "openai-compatible",
+      model: "llama-3.3-70b-versatile",
+      spendCapUsd: 1.5,
+    });
+    expect(JSON.stringify(logs)).not.toContain("dummy-key");
+    } finally {
+      for (const key of envKeys) {
+        if (savedEnv[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = savedEnv[key];
+        }
+      }
+    }
+  });
 });
