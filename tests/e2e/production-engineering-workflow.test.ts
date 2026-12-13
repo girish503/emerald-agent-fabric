@@ -48,6 +48,7 @@ import { CrossHarnessGateway } from "../../src/application/cross-harness-gateway
 import { ProductionRuntimeEngine, ModelAdapter, AgentProposal } from "../../src/runtime/production-runtime-engine.js";
 import { ProductionVerifier } from "../../src/verification/production-verifier.js";
 import { ProductionReplayEngine } from "../../src/evidence/production-replay-engine.js";
+import { resolveGitPath } from "../../src/adapters/workspace/git-artifact-exporter.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -58,9 +59,9 @@ describe("Production E2E Engineering Workflow", () => {
     fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-e2e-fixture-"));
 
     // 1. Initialize git repo in fixture
-    await execFileAsync("git", ["init"], { cwd: fixtureDir });
-    await execFileAsync("git", ["config", "user.name", "Emerald Test"], { cwd: fixtureDir });
-    await execFileAsync("git", ["config", "user.email", "test@emerald.fabric"], { cwd: fixtureDir });
+    await execFileAsync(resolveGitPath(), ["init"], { cwd: fixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.name", "Emerald Test"], { cwd: fixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.email", "test@emerald.fabric"], { cwd: fixtureDir });
 
     // 2. Create buggy source file
     const buggyCode = `// Math Utilities
@@ -86,8 +87,8 @@ process.exit(0);
     fs.writeFileSync(path.join(fixtureDir, "test-calc.js"), testCode, "utf8");
 
     // 4. Commit baseline into git so git diff captures changes
-    await execFileAsync("git", ["add", "calc.js", "test-calc.js"], { cwd: fixtureDir });
-    await execFileAsync("git", ["commit", "-m", "baseline with defect"], { cwd: fixtureDir });
+    await execFileAsync(resolveGitPath(), ["add", "calc.js", "test-calc.js"], { cwd: fixtureDir });
+    await execFileAsync(resolveGitPath(), ["commit", "-m", "baseline with defect"], { cwd: fixtureDir });
   });
 
   afterEach(() => {

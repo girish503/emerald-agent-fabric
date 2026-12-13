@@ -145,7 +145,7 @@ describe("durable submission -> real process crash -> recovery CLI -> final resu
   it("submits durably, survives a real worker crash, recovers from the same database and returns an auditable result", async () => {
     // ---- 1. durable submission from a clean database ----
     expect(fs.existsSync(dbPath)).toBe(false);
-    const submit = await cli("submit", "--db", dbPath, "--operation", "sum", "--input", "[1,2,3,4]", "--max-attempts", "3");
+    const submit = await cli("submit", "--db", dbPath, "--operation", "sum", "--input", "[1,2,3,4]", "--max-attempts", "3", "--verification-spec", JSON.stringify([{ specId: "vspec-sum", ruleKind: "EXACT_OUTPUT_MATCH", expectedValue: 10 }]));
     expect(submit.code, submit.out).toBe(0);
     const { runId, taskId } = JSON.parse(submit.out) as { runId: string; taskId: string; status: string };
     expect(fs.existsSync(dbPath)).toBe(true);

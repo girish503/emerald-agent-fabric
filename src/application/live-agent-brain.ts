@@ -1031,26 +1031,63 @@ export class LiveAgentBrain implements AgentBrainPort {
       throw err;
     }
 
-    const providerMeta = response.providerMetadata as Record<string, unknown> | undefined;
-    const explicitCostUsd =
-      typeof response.costUsd === "number" &&
-      Number.isFinite(response.costUsd) &&
-      response.costUsd >= 0
-        ? response.costUsd
-        : typeof providerMeta?.costUsd === "number" &&
-            Number.isFinite(providerMeta.costUsd) &&
-            providerMeta.costUsd >= 0
-          ? providerMeta.costUsd
-          : undefined;
+    const providerMeta = (response.providerMetadata ?? {}) as Record<string, unknown>;
+        const explicitCostUsd =
+          typeof response.costUsd === "number" &&
+          Number.isFinite(response.costUsd) &&
+          response.costUsd >= 0
+            ? response.costUsd
+            : typeof providerMeta.costUsd === "number" &&
+                Number.isFinite(providerMeta.costUsd) &&
+                providerMeta.costUsd >= 0
+              ? providerMeta.costUsd
+              : undefined;
 
-    const modelMetadata: BrainModelMetadata = Object.freeze({
-      modelName: response.model,
-      promptTokens: response.usage?.inputTokens,
-      completionTokens: response.usage?.outputTokens,
-      totalTokens: response.usage?.totalTokens,
-      durationMs: response.durationMs,
-      ...(explicitCostUsd !== undefined ? { costUsd: explicitCostUsd } : {}),
-    });
+        // Forward the provider's timing/usage metadata so telemetry and callers see the same
+        // numbers the provider reported (never fabricate absent fields).
+        const optionalNumber = (v: unknown): number | undefined =>
+          typeof v === "number" && Number.isFinite(v) ? v : undefined;
+        const optionalString = (v: unknown): string | undefined =>
+          typeof v === "string" ? v : undefined;
+        const totalDurationNs = optionalNumber(providerMeta.totalDurationNs);
+        const loadDurationNs = optionalNumber(providerMeta.loadDurationNs);
+        const promptEvalDurationNs = optionalNumber(providerMeta.promptEvalDurationNs);
+        const evalDurationNs = optionalNumber(providerMeta.evalDurationNs);
+        const promptEvalCount = optionalNumber(providerMeta.promptEvalCount);
+        const evalCount = optionalNumber(providerMeta.evalCount);
+        const doneReason = optionalString(providerMeta.doneReason);
+        const rawParameters = providerMeta.modelParameters;
+        const mappedParameters =
+          rawParameters && typeof rawParameters === "object"
+            ? (() => {
+                const mp = rawParameters as Record<string, unknown>;
+                return {
+                  ...(typeof mp.temperature === "number" ? { temperature: mp.temperature } : {}),
+                  ...(typeof mp.numPredict === "number" ? { numPredict: mp.numPredict } : {}),
+                  ...(typeof mp.numCtx === "number" ? { numCtx: mp.numCtx } : {}),
+                  ...(typeof mp.keepAlive === "string" ? { keepAlive: mp.keepAlive } : {}),
+                };
+              })()
+            : undefined;
+
+        const modelMetadata: BrainModelMetadata = Object.freeze({
+          modelName: response.model,
+          promptTokens: response.usage?.inputTokens,
+          completionTokens: response.usage?.outputTokens,
+          totalTokens: response.usage?.totalTokens,
+          durationMs: response.durationMs,
+          ...(explicitCostUsd !== undefined ? { costUsd: explicitCostUsd } : {}),
+          ...(typeof response.requestId === "string" ? { requestId: response.requestId } : {}),
+          ...(optionalString(providerMeta.provider) !== undefined ? { providerName: optionalString(providerMeta.provider) } : {}),
+          ...(totalDurationNs !== undefined ? { totalDurationNs } : {}),
+          ...(loadDurationNs !== undefined ? { loadDurationNs } : {}),
+          ...(promptEvalDurationNs !== undefined ? { promptEvalDurationNs } : {}),
+          ...(evalDurationNs !== undefined ? { evalDurationNs } : {}),
+          ...(promptEvalCount !== undefined ? { promptEvalCount } : {}),
+          ...(evalCount !== undefined ? { evalCount } : {}),
+          ...(doneReason !== undefined ? { doneReason } : {}),
+          ...(mappedParameters && Object.keys(mappedParameters).length > 0 ? { modelParameters: mappedParameters } : {}),
+        });
 
     // Check provider-reported finish reasons
     if (response.finishReason === "LENGTH") {

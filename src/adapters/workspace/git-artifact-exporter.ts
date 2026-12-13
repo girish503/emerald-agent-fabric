@@ -29,6 +29,28 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * Resolve a git executable. `git` on PATH may be a sandbox/wrapper that Node cannot spawn,
+ * so fall back to the normal Git for Windows installation when the first candidate fails.
+ */
+export function resolveGitPath(explicit?: string): string {
+  if (explicit) return explicit;
+  const candidates = [
+    "git",
+    "C:\\Program Files\\Git\\cmd\\git.exe",
+    "C:\\Program Files\\Git\\bin\\git.exe",
+  ];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore", windowsHide: true });
+      return candidate;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return "git";
+}
+
 const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const MAX_GIT_OUTPUT_BYTES = 64 * 1024 * 1024;
 /** Git understands this spelling on every platform (Git for Windows maps it to NUL); os.devNull is not accepted as a config path there. */
@@ -69,7 +91,7 @@ export interface ArtifactManifest {
 }
 
 /** Throws when the git executable cannot be run, so a misconfigured worker fails at startup instead of mid-run. */
-export function assertGitAvailable(gitPath = "git"): void {
+export function assertGitAvailable(gitPath = resolveGitPath()): void {
   try {
     execFileSync(gitPath, ["--version"], { stdio: "ignore", windowsHide: true });
   } catch {
@@ -93,7 +115,7 @@ export class GitArtifactExporter implements ArtifactExporterPort {
 
   constructor(options: GitArtifactExporterOptions) {
     this.artifactRoot = options.artifactRoot;
-    this.gitPath = options.gitPath ?? "git";
+    this.gitPath = options.gitPath ?? resolveGitPath();
   }
 
   async captureBaseline(scope: ArtifactScope): Promise<void> {
