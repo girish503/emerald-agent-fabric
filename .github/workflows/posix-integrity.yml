@@ -33,6 +33,9 @@ jobs:
       - name: Build all production modules
         run: npm run build
 
+      - name: Build web frontend bundle
+        run: node apps/web/build.js
+
       - name: Typecheck production sources (zero errors)
         run: npm run typecheck
 

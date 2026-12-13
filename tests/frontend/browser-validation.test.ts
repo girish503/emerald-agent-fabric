@@ -16,7 +16,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import * as http from "node:http";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -26,8 +26,51 @@ const webDir = path.join(projectRoot, "apps/web");
 const htmlPath = path.join(webDir, "index.html");
 const bundlePath = path.join(webDir, "dist/bundle.js");
 
-const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const EDGE_PATH = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+function resolveBrowserBinary(candidates: readonly string[], commandNames: readonly string[]): string {
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  if (process.platform !== "win32") {
+    for (const cmd of commandNames) {
+      try {
+        const resolved = execFileSync("which", [cmd], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+        if (resolved && fs.existsSync(resolved)) {
+          return resolved;
+        }
+      } catch {
+        // Ignore missing command
+      }
+    }
+  }
+  return "";
+}
+
+const CHROME_PATH = resolveBrowserBinary(
+  [
+    process.env.CHROME_BIN ?? "",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  ],
+  ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
+);
+const EDGE_PATH = resolveBrowserBinary(
+  [
+    process.env.EDGE_BIN ?? "",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    "/usr/bin/microsoft-edge",
+    "/usr/bin/microsoft-edge-stable",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ],
+  ["microsoft-edge", "microsoft-edge-stable"]
+);
 
 interface BrowserExecutionResult {
   exitCode: number | null;
