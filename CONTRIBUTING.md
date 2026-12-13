@@ -46,10 +46,17 @@ cd emerald-agent-fabric
 # Install dependencies
 npm install
 
-# Compile TypeScript
+# Compile TypeScript & web dashboard bundle
 npm run build
+node apps/web/build.js
 
-# Run Vitest test suite
+# Run fast quality gates (typechecks, smoke tests, guardrail check)
+npm run typecheck
+npm run typecheck:tests
+npm run test:smoke
+npm run guardrail:check
+
+# Run full Vitest test suite
 npm test
 ```
 
@@ -57,17 +64,15 @@ npm test
 
 ## 4. Running Benchmarks
 
-Emerald includes reproducible, zero-cost benchmark harnesses for HumanEval and SWE-bench Lite against local models:
+Emerald includes reproducible benchmark harnesses for HumanEval and SWE-bench Lite:
 
 ```bash
-# Run 10-task HumanEval benchmark against local Ollama
+# Run 10-task SWE-bench Lite benchmark against local Ollama
 npm run benchmark
 
-# Run with custom task limit or timeout (e.g. 3 tasks with 180s timeout)
+# Run HumanEval benchmark (Groq / OpenAI-compatible or local Ollama)
+npm run benchmark:humaneval
 node bin/run-humaneval.js --limit 3 --timeout 180
-
-# Run with a different Ollama model
-node bin/run-humaneval.js --limit 3 --model qwen2.5-coder:7b
 ```
 
 ---
