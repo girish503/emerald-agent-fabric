@@ -228,7 +228,7 @@ describe("Phase 45C — Single Governed Live Repair Trial", () => {
         evidenceBundle: {
           bundleId: result.evidenceBundle.bundleId,
           provenanceRoot: result.evidenceBundle.provenanceRoot,
-          signaturesCount: result.evidenceBundle.signatures.length,
+          signaturesCount: result.evidenceBundle.signatures?.length ?? 0,
           eventsCount: result.evidenceBundle.events.length,
         },
         offlineAudit: {
@@ -245,7 +245,7 @@ describe("Phase 45C — Single Governed Live Repair Trial", () => {
       console.log(`Saved trial record to ${recordPath}`);
 
       // Basic invariant expectations
-      expect(result.evidenceBundle.signatures.length).toBe(2);
+      expect(result.evidenceBundle.signatures?.length ?? 0).toBe(2);
       expect(result.offlineAudit.status).toBe("VERIFIED");
       expect(result.totalProposalRejections).toBeLessThanOrEqual(3);
     },

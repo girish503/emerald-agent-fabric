@@ -64,6 +64,14 @@ import {
   WorkspacePathOutsideBoundaryError,
 } from "../../src/domain/errors.js";
 import { WorkspacePort } from "../../src/ports/workspace.port.js";
+import type { ExecutionPolicy } from "../../src/domain/policy.js";
+import type {
+  OrphanSweepOptions,
+  WorkspaceActiveFilter,
+  WorkspaceHandle,
+  WorkspaceOwner,
+} from "../../src/ports/workspace.port.js";
+import type { WorkspaceSpec } from "../../src/domain/workspace.js";
 import { ToolExecutionContext } from "../../src/ports/tool-adapter.port.js";
 import { DeterministicVerifier } from "../../src/domain/verification.js";
 import { createProcessExitEvidence } from "../../src/domain/evidence.js";
@@ -87,18 +95,51 @@ import {
 class MockWorkspacePort implements WorkspacePort {
   constructor(private readonly rootDir: string) {}
 
-  async resolvePath(workspaceId: string, relPath: string): Promise<string> {
+  async resolvePath(_workspaceId: string, relPath: string): Promise<string> {
     const normalized = path.normalize(relPath);
     if (normalized.startsWith("..") || path.isAbsolute(normalized)) {
-      throw new WorkspacePathOutsideBoundaryError(workspaceId, relPath, "Path outside workspace boundary");
+      throw new WorkspacePathOutsideBoundaryError(relPath, "Path outside workspace boundary");
     }
     return path.join(this.rootDir, normalized);
   }
 
   async readDirectory(): Promise<any> {
-    return [];
+      return [];
+    }
+
+    async provisionWorkspace(
+      spec: WorkspaceSpec,
+      _owner?: WorkspaceOwner
+    ): Promise<WorkspaceHandle> {
+      const hostPath = path.join(this.rootDir, "workspaces", spec.workspaceId);
+      await fs.mkdir(hostPath, { recursive: true });
+      return {
+        workspaceId: spec.workspaceId,
+        runId: spec.runId,
+        hostPath,
+        containerMountPath: "/workspace",
+        createdAt: new Date().toISOString(),
+        maxWorkspaceBytes: spec.maxWorkspaceBytes,
+      };
+    }
+
+    async disposeWorkspace(
+      workspaceId: string,
+      _expectedOwner?: WorkspaceOwner
+    ): Promise<void> {
+      await fs.rm(path.join(this.rootDir, "workspaces", workspaceId), {
+        recursive: true,
+        force: true,
+      });
+    }
+
+    async cleanupOrphanedWorkspaces(
+      _activeFilter: WorkspaceActiveFilter,
+      _options?: OrphanSweepOptions
+    ): Promise<readonly string[]> {
+      return [];
+    }
   }
-}
 
 function createGovernedPolicy(options: {
   governedBenchmarkRepairMode?: boolean;
@@ -163,7 +204,7 @@ function createDummyRun(contract: MissionContract): RunSnapshot {
     attemptCount: 0,
     timeoutMs: 5000,
     maxOutputBytes: 1048576,
-  } as RunSnapshot;
+  } as unknown as RunSnapshot;
 }
 
 function createDummyContextSnapshot(): ContextSnapshot {
@@ -181,7 +222,7 @@ function createDummyContextSnapshot(): ContextSnapshot {
     contentHash: hash,
     contextHash: hash,
     totalEstimatedTokens: 100,
-  } as ContextSnapshot;
+  } as unknown as ContextSnapshot;
 }
 
 function extractContextHash(body: any): string {
@@ -322,7 +363,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       leaseId: "lease-1",
       toolName: "write_file",
       requiredCapability: "workspace.file.write",
-      isolationRequirement: "ISOLATED",
+      isolationRequirement: "SANDBOX",
       workspace: { workspaceId: "ws-1", hostPath: workspaceRoot },
       resourceLimits: { timeoutMs: 5000, maxOutputBytes: 1048576 },
       governedBenchmarkRepairMode: true,
@@ -333,6 +374,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       adapter.execute(execContext, {
         path: "src/calc.js",
         content: "function add(a, b) { return a + b; }",
+        overwrite: true,
       })
     ).rejects.toThrow(ToolExecutionFailedError);
   });
@@ -380,7 +422,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       leaseId: "lease-1",
       toolName: "write_file",
       requiredCapability: "workspace.file.write",
-      isolationRequirement: "ISOLATED",
+      isolationRequirement: "SANDBOX",
       workspace: { workspaceId: "ws-1", hostPath: workspaceRoot },
       resourceLimits: { timeoutMs: 5000, maxOutputBytes: 1048576 },
       governedBenchmarkRepairMode: true,
@@ -391,6 +433,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       await adapter.execute(execContext, {
         path: "src/calc.js",
         content: "CORRUPTED CONTENT",
+        overwrite: true,
       });
     } catch {
       // Expected failure
@@ -441,7 +484,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       leaseId: "lease-1",
       toolName: "edit_file",
       requiredCapability: "workspace.file.write",
-      isolationRequirement: "ISOLATED",
+      isolationRequirement: "SANDBOX",
       workspace: { workspaceId: "ws-1", hostPath: workspaceRoot },
       resourceLimits: { timeoutMs: 5000, maxOutputBytes: 1048576 },
     };
@@ -450,6 +493,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       path: "src/calc.js",
       searchAnchor: "return a + b + 1;",
       replacementText: "return a + b;",
+      allowMultipleMatches: false,
     });
 
     expect(output.path).toBe("src/calc.js");
@@ -498,7 +542,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       leaseId: "lease-1",
       toolName: "write_file",
       requiredCapability: "workspace.file.write",
-      isolationRequirement: "ISOLATED",
+      isolationRequirement: "SANDBOX",
       workspace: { workspaceId: "ws-1", hostPath: workspaceRoot },
       resourceLimits: { timeoutMs: 5000, maxOutputBytes: 1048576 },
       governedBenchmarkRepairMode: true,
@@ -508,6 +552,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
     const output = await adapter.execute(execContext, {
       path: "src/helper.js",
       content: "function helper() { return 42; }\nmodule.exports = { helper };\n",
+      overwrite: true,
     });
 
     expect(output.path).toBe("src/helper.js");
@@ -557,7 +602,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       leaseId: "lease-1",
       toolName: "write_file",
       requiredCapability: "workspace.file.write",
-      isolationRequirement: "ISOLATED",
+      isolationRequirement: "SANDBOX",
       workspace: { workspaceId: "ws-1", hostPath: workspaceRoot },
       resourceLimits: { timeoutMs: 5000, maxOutputBytes: 1048576 },
       governedBenchmarkRepairMode: true,
@@ -567,6 +612,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
     const output = await adapter.execute(execContext, {
       path: "src/calc.js",
       content: "module.exports = { cleanReplacement: true };\n",
+      overwrite: true,
     });
 
     expect(output.path).toBe("src/calc.js");
@@ -655,7 +701,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       leaseId: "lease-1",
       toolName: "write_file",
       requiredCapability: "workspace.file.write",
-      isolationRequirement: "ISOLATED",
+      isolationRequirement: "SANDBOX",
       workspace: { workspaceId: "ws-1", hostPath: workspaceRoot },
       resourceLimits: { timeoutMs: 5000, maxOutputBytes: 1048576 },
     };
@@ -664,6 +710,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       adapter.execute(execContext, {
         path: "../../escaped.txt",
         content: "malicious content",
+        overwrite: true,
       })
     ).rejects.toThrow(ToolWorkspaceBoundaryViolationError);
   });
@@ -827,7 +874,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
       leaseId: "lease-1",
       toolName: "write_file",
       requiredCapability: "workspace.file.write",
-      isolationRequirement: "ISOLATED",
+      isolationRequirement: "SANDBOX",
       workspace: { workspaceId: "ws-1", hostPath: workspaceRoot },
       resourceLimits: { timeoutMs: 5000, maxOutputBytes: 1048576 },
       governedBenchmarkRepairMode: false,
@@ -836,6 +883,7 @@ describe("Phase 47C — Offline Governed Editing Policy Hardening", () => {
     const output = await adapter.execute(execContext, {
       path: "src/calc.js",
       content: "function add(a, b) { return a + b; }",
+      overwrite: true,
     });
 
     expect(output.path).toBe("src/calc.js");

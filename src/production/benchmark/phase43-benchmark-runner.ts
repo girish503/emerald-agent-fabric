@@ -1052,6 +1052,12 @@ export class Phase43BenchmarkRunner {
             entry.inputPayload !== undefined
               ? redactSensitiveData(entry.inputPayload)
               : undefined;
+          const actionError =
+            entry.actionError === undefined || entry.actionError === null
+              ? undefined
+              : typeof entry.actionError === "string"
+                ? entry.actionError
+                : JSON.stringify(entry.actionError);
           return {
             stepNumber: entry.stepNumber,
             timestamp: entry.timestamp,
@@ -1070,7 +1076,7 @@ export class Phase43BenchmarkRunner {
               : {}),
             ...(entry.actionId !== undefined ? { actionId: entry.actionId } : {}),
             ...(entry.actionStatus !== undefined ? { actionStatus: entry.actionStatus } : {}),
-            ...(entry.actionError !== undefined ? { executionError: entry.actionError } : {}),
+            ...(actionError !== undefined ? { executionError: actionError } : {}),
             ...(entry.progressAdvisory !== undefined
               ? { progressAdvisory: entry.progressAdvisory }
               : {}),

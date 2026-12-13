@@ -20,16 +20,34 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SqliteStateStore } from "../../src/adapters/persistence/sqlite-state-store.js";
 import { NodeFsWorkspaceAdapter } from "../../src/adapters/workspace/node-fs-workspace-adapter.js";
-import { SqliteTenantLaunchCoordinator, InMemoryTenantLaunchCoordinator } from "../../src/adapters/coordination/sqlite-tenant-launch-coordinator.js";
+import {
+  SqliteTenantLaunchCoordinator,
+  InMemoryTenantLaunchCoordinator,
+} from "../../src/adapters/coordination/sqlite-tenant-launch-coordinator.js";
 import { RunCoordinator } from "../../src/application/index.js";
-import { createExecutionPolicy, createDefaultInProcessPolicy } from "../../src/domain/policy.js";
+import {
+  createExecutionPolicy,
+  createDefaultInProcessPolicy,
+} from "../../src/domain/policy.js";
 import { SettableClock } from "../../src/ports/clock.port.js";
-import type { QuiescenceResult, TenantQuiescencePort } from "../../src/ports/tenant-quiescence.port.js";
-import { MissingMutationAuthorityError, TenantLaunchGateConflictError, TenantLaunchGateTimeoutError, TenantQuiescenceRequiredError, WorkspaceBindingConflictError } from "../../src/domain/errors.js";
+import type {
+  QuiescenceResult,
+  TenantQuiescencePort,
+} from "../../src/ports/tenant-quiescence.port.js";
+import {
+  MissingMutationAuthorityError,
+  TenantLaunchGateConflictError,
+  TenantLaunchGateTimeoutError,
+  TenantQuiescenceRequiredError,
+  WorkspaceBindingConflictError,
+} from "../../src/domain/errors.js";
 import { DurableRollbackEngine } from "../../src/recovery/durable-rollback-engine.js";
 import { RecoverySupervisor } from "../../src/recovery/recovery-supervisor.js";
 import { RecoverySweeper } from "../../src/recovery/recovery-sweeper.js";
-import { runTenantQuiescencePrePass, tenantModelFromContract } from "../../src/recovery/tenant-quiescence-gate.js";
+import {
+  runTenantQuiescencePrePass,
+  tenantModelFromContract,
+} from "../../src/recovery/tenant-quiescence-gate.js";
 import { createAndActivateContract } from "../application/test-helpers.js";
 
 describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
@@ -44,7 +62,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
   const quiescenceQueries: string[] = [];
 
   beforeEach(() => {
-    tempDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "emerald-recovery-boundary-")));
+    tempDir = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "emerald-recovery-boundary-")),
+    );
     root = path.join(tempDir, "workspaces");
     fs.mkdirSync(root, { recursive: true });
     clock = new SettableClock(new Date().toISOString());
@@ -52,7 +72,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     adapter = new NodeFsWorkspaceAdapter({ workspaceRoot: root });
     coordinator = new RunCoordinator(store, clock, undefined, adapter);
     launchCoordinator = new SqliteTenantLaunchCoordinator(store, clock);
-    quiescenceVerdict = { status: "UNVERIFIED", reason: "container still active in daemon" };
+    quiescenceVerdict = {
+      status: "UNVERIFIED",
+      reason: "container still active in daemon",
+    };
     quiescenceQueries.length = 0;
   });
 
@@ -73,7 +96,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
   };
 
   function createIsolatedRun(taskIdSuffix: string) {
-    const task = coordinator.createTask({ title: `task-${taskIdSuffix}`, inputPayload: { mode: "isolated" } });
+    const task = coordinator.createTask({
+      title: `task-${taskIdSuffix}`,
+      inputPayload: { mode: "isolated" },
+    });
     createAndActivateContract(store, task.taskId, {
       policy: createExecutionPolicy({
         policyId: `p-${taskIdSuffix}`,
@@ -82,11 +108,19 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         trustedInProcessOperations: [],
       }),
     });
-    const { run } = coordinator.createRun({ taskId: task.taskId, maxAttempts: 3, timeoutMs: 15_000 });
+    const { run } = coordinator.createRun({
+      taskId: task.taskId,
+      maxAttempts: 3,
+      timeoutMs: 15_000,
+    });
     return { task, run };
   }
 
-  async function provisionAndStartRun(runId: string, workerId = "worker-1", ttlMs = 5000) {
+  async function provisionAndStartRun(
+    runId: string,
+    workerId = "worker-1",
+    ttlMs = 5000,
+  ) {
     coordinator.registerWorker({
       workerId,
       hostname: "localhost",
@@ -100,10 +134,19 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     coordinator.startRun(runId, workerId, claim.lease.leaseId);
 
     const ws = await adapter.provisionWorkspace(
-      { workspaceId: `ws-${runId}`, runId, taskId: "task", maxWorkspaceBytes: 1048576, maxFileSizeBytes: 1048576 } as never,
-      { runId, leaseId: claim.lease.leaseId }
+      {
+        workspaceId: `ws-${runId}`,
+        runId,
+        taskId: "task",
+        maxWorkspaceBytes: 1048576,
+        maxFileSizeBytes: 1048576,
+      } as never,
+      { runId, leaseId: claim.lease.leaseId },
     );
-    fs.writeFileSync(path.join(ws.hostPath, "active_data.txt"), "live tenant mutation");
+    fs.writeFileSync(
+      path.join(ws.hostPath, "active_data.txt"),
+      "live tenant mutation",
+    );
     return { claim, ws };
   }
 
@@ -128,7 +171,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
     // Workspace MUST be preserved on disk
     expect(fs.existsSync(path.join(ws.hostPath, "active_data.txt"))).toBe(true);
-    expect(fs.readFileSync(path.join(ws.hostPath, "active_data.txt"), "utf8")).toBe("live tenant mutation");
+    expect(
+      fs.readFileSync(path.join(ws.hostPath, "active_data.txt"), "utf8"),
+    ).toBe("live tenant mutation");
   });
 
   // 2. Direct scanAndRecover invocation with UNVERIFIED quiescence does not execute rollback
@@ -167,7 +212,12 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     const scan = await supervisor.scanAndRecover();
 
     expect(scan.recoveredCount).toBe(0);
-    expect(scan.outcomes.some((o) => o.runId === run.runId && o.status === "SKIPPED_TENANTS_NOT_QUIESCED")).toBe(true);
+    expect(
+      scan.outcomes.some(
+        (o) =>
+          o.runId === run.runId && o.status === "SKIPPED_TENANTS_NOT_QUIESCED",
+      ),
+    ).toBe(true);
 
     // Workspace remains intact
     expect(fs.existsSync(path.join(ws.hostPath, "active_data.txt"))).toBe(true);
@@ -193,7 +243,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-new",
         ttlMs: 30000,
         nowIso: clock.nowIso(),
-      })
+      }),
     ).toThrow(TenantLaunchGateConflictError);
 
     // Worker attempts to acquire launch gate through coordinator (times out fail-closed with quarantine error)
@@ -205,7 +255,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-new",
         ttlMs: 30000,
         timeoutMs: 100,
-      })
+      }),
     ).rejects.toThrow(/QUARANTINED/);
   });
 
@@ -232,7 +282,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-late",
         ttlMs: 30000,
         nowIso: clock.nowIso(),
-      })
+      }),
     ).toThrow(TenantLaunchGateConflictError);
 
     // Worker coordinator acquisition MUST still fail closed
@@ -244,7 +294,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-late",
         ttlMs: 30000,
         timeoutMs: 100,
-      })
+      }),
     ).rejects.toThrow(/QUARANTINED/);
   });
 
@@ -306,7 +356,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       }),
       coordinator,
       tenantQuiescence: {
-        tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)),
+        tenantModelOf: tenantModelFromContract((id, v) =>
+          coordinator.getContract(id, v),
+        ),
         port: throwingPort,
       },
     });
@@ -316,7 +368,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
     // Run untouched
     expect(coordinator.getRun(run.runId)!.status).toBe("RUNNING");
-    expect(fs.readFileSync(path.join(ws.hostPath, "active_data.txt"), "utf8")).toBe("live tenant mutation");
+    expect(
+      fs.readFileSync(path.join(ws.hostPath, "active_data.txt"), "utf8"),
+    ).toBe("live tenant mutation");
 
     // Gate was quarantined
     const gate = store.getTenantLaunchGate(run.runId);
@@ -361,7 +415,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       }),
       coordinator,
       tenantQuiescence: {
-        tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)),
+        tenantModelOf: tenantModelFromContract((id, v) =>
+          coordinator.getContract(id, v),
+        ),
         port: rePort,
       },
     });
@@ -381,9 +437,19 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     // Sweep 1: UNVERIFIED
     quiescenceVerdict = { status: "UNVERIFIED", reason: "container busy" };
     const sweeper1 = new RecoverySweeper({
-      supervisor: new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: "sup-sc8" }),
+      supervisor: new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: "sup-sc8",
+      }),
       coordinator,
-      tenantQuiescence: { tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)), port: mockQuiescencePort },
+      tenantQuiescence: {
+        tenantModelOf: tenantModelFromContract((id, v) =>
+          coordinator.getContract(id, v),
+        ),
+        port: mockQuiescencePort,
+      },
     });
 
     const res1 = await sweeper1.sweepOnce();
@@ -404,11 +470,24 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     const { ws } = await provisionAndStartRun(run.runId);
     clock.advanceMs(6000);
 
-    quiescenceVerdict = { status: "UNVERIFIED", reason: "Docker daemon socket ECONNREFUSED" };
+    quiescenceVerdict = {
+      status: "UNVERIFIED",
+      reason: "Docker daemon socket ECONNREFUSED",
+    };
     const sweeper = new RecoverySweeper({
-      supervisor: new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: "sup-sc9" }),
+      supervisor: new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: "sup-sc9",
+      }),
       coordinator,
-      tenantQuiescence: { tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)), port: mockQuiescencePort },
+      tenantQuiescence: {
+        tenantModelOf: tenantModelFromContract((id, v) =>
+          coordinator.getContract(id, v),
+        ),
+        port: mockQuiescencePort,
+      },
     });
 
     const result = await sweeper.sweepOnce();
@@ -426,7 +505,11 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     createAndActivateContract(store, task.taskId, {
       policy: createDefaultInProcessPolicy("p-inproc"),
     });
-    const { run } = coordinator.createRun({ taskId: task.taskId, maxAttempts: 3, timeoutMs: 15_000 });
+    const { run } = coordinator.createRun({
+      taskId: task.taskId,
+      maxAttempts: 3,
+      timeoutMs: 15_000,
+    });
     const { ws } = await provisionAndStartRun(run.runId);
     clock.advanceMs(6000);
 
@@ -445,9 +528,19 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
     quiescenceVerdict = { status: "QUIESCENT", stopped: 1 };
     const sweeperA = new RecoverySweeper({
-      supervisor: new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: "sup-A" }),
+      supervisor: new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: "sup-A",
+      }),
       coordinator,
-      tenantQuiescence: { tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)), port: mockQuiescencePort },
+      tenantQuiescence: {
+        tenantModelOf: tenantModelFromContract((id, v) =>
+          coordinator.getContract(id, v),
+        ),
+        port: mockQuiescencePort,
+      },
     });
 
     // Run two sweeps in parallel
@@ -478,7 +571,12 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     clock.advanceMs(6000);
 
     // Simulate new process instance with fresh memory
-    const freshCoordinator = new RunCoordinator(store, clock, undefined, adapter);
+    const freshCoordinator = new RunCoordinator(
+      store,
+      clock,
+      undefined,
+      adapter,
+    );
 
     // Direct recovery call in fresh process
     const result = freshCoordinator.recoverExpiredRuns();
@@ -518,7 +616,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-thief",
         ttlMs: 30000,
         nowIso: clock.nowIso(),
-      })
+      }),
     ).toThrow(TenantLaunchGateConflictError);
 
     // Coordinator acquisition by a WORKER must also fail closed
@@ -530,7 +628,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-thief",
         ttlMs: 30000,
         timeoutMs: 100,
-      })
+      }),
     ).rejects.toThrow();
 
     // Conversely, a new live RECOVERY supervisor is permitted to reclaim the gate
@@ -565,7 +663,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         runId: run.runId,
         supervisorId: "sup-sc14",
         supervisorLeaseId: supLease.leaseId,
-      })
+      }),
     ).toThrow(TenantQuiescenceRequiredError);
 
     // Acquire gate as RECOVERY and mark it QUIESCED (authoritative durable proof)
@@ -658,7 +756,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       }),
       coordinator,
       tenantQuiescence: {
-        tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)),
+        tenantModelOf: tenantModelFromContract((id, v) =>
+          coordinator.getContract(id, v),
+        ),
         port: mockQuiescencePort,
       },
     });
@@ -736,7 +836,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         ownerPid: 22222,
         ttlMs: 5000,
         nowIso: clock.nowIso(),
-      })
+      }),
     ).toThrow(TenantLaunchGateConflictError);
 
     // sup-B attempts takeover via launchCoordinator (times out with TenantLaunchGateTimeoutError)
@@ -749,7 +849,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         ownerPid: 22222,
         ttlMs: 5000,
         timeoutMs: 50,
-      })
+      }),
     ).rejects.toThrow(TenantLaunchGateTimeoutError);
 
     // Even if sup-A's process is dead, an active supervisor lease still blocks takeover
@@ -763,7 +863,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         ownerPid: 22222,
         ttlMs: 5000,
         nowIso: clock.nowIso(),
-      })
+      }),
     ).toThrow(TenantLaunchGateConflictError);
 
     // Advance clock past supervisor lease as well, but resurrect PID 11111
@@ -778,7 +878,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         ownerPid: 22222,
         ttlMs: 5000,
         nowIso: clock.nowIso(),
-      })
+      }),
     ).toThrow(TenantLaunchGateConflictError);
   });
 
@@ -853,7 +953,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     expect(currentGate?.state).toBe("RELEASED");
 
     // Attempting markQuiescent on RELEASED gate must throw TenantLaunchGateConflictError
-    await expect(launchCoordinator.markQuiescent(gate)).rejects.toThrow(TenantLaunchGateConflictError);
+    await expect(launchCoordinator.markQuiescent(gate)).rejects.toThrow(
+      TenantLaunchGateConflictError,
+    );
   });
 
   // 20. (Milestone 2.4A.15 Finding-04) recoverMission binds QUIESCED gate holder to supervisorId
@@ -878,6 +980,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       supervisorId: "sup-B",
       ttlMs: 5000,
       nowIso: clock.nowIso(),
+      // Simulate a crashed supervisor whose process identity is dead, so an
+      // expired lease is reclaimable; omit this and the store must fail closed.
+      ownerPid: 2147483647,
     });
 
     // sup-B calls recoverMission while gate is held by sup-A
@@ -886,7 +991,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         runId: run.runId,
         supervisorId: "sup-B",
         supervisorLeaseId: supLeaseB.leaseId,
-      })
+      }),
     ).toThrow(TenantQuiescenceRequiredError);
 
     // Advance clock past sup-B's supervisor lease so sup-A can acquire an active lease
@@ -935,7 +1040,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-w1",
         ttlMs: 5000,
         timeoutMs: 50,
-      })
+      }),
     ).rejects.toThrow(TenantLaunchGateConflictError);
 
     // sup-B acquisition before TTL expires fails with timeout
@@ -947,7 +1052,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-B",
         ttlMs: 5000,
         timeoutMs: 50,
-      })
+      }),
     ).rejects.toThrow(TenantLaunchGateTimeoutError);
 
     // Advance past TTL (2000ms), but sup-A ownerPid is process.pid (alive!)
@@ -960,12 +1065,14 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-B",
         ttlMs: 5000,
         timeoutMs: 50,
-      })
+      }),
     ).rejects.toThrow(TenantLaunchGateConflictError);
 
     // Release gate and verify markQuiescent on released gate throws
     await inMem.release(gateA);
-    await expect(inMem.markQuiescent(gateA)).rejects.toThrow(TenantLaunchGateConflictError);
+    await expect(inMem.markQuiescent(gateA)).rejects.toThrow(
+      TenantLaunchGateConflictError,
+    );
   });
 
   // 22. (Milestone 2.4A.18 Finding A) RecoverySupervisor.recoverRun rejects invocation by another supervisor
@@ -1001,7 +1108,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     const outcomeB = await supervisorB.recoverRun(run.runId);
     expect(outcomeB.status).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
     expect(outcomeB.details).toContain("QUIESCED under supervisor 'sup-A'");
-    expect(outcomeB.details).toContain("recovery refused for supervisor 'sup-B'");
+    expect(outcomeB.details).toContain(
+      "recovery refused for supervisor 'sup-B'",
+    );
 
     // Verify all operational state remains untouched:
     const snapshotAfterB = store.getRun(run.runId)!;
@@ -1019,7 +1128,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
     // Also verify scanAndRecover filters outcome identically
     const scanResultB = await supervisorB.scanAndRecover();
-    const scanOutcomeB = scanResultB.outcomes.find((o) => o.runId === run.runId);
+    const scanOutcomeB = scanResultB.outcomes.find(
+      (o) => o.runId === run.runId,
+    );
     expect(scanOutcomeB).toBeDefined();
     expect(scanOutcomeB!.status).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
 
@@ -1031,7 +1142,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       supervisorId: "sup-A",
       workspaceResolver: () => root,
     });
-    const outcomeA = await supervisorA.recoverRun(run.runId, { gateToken: gateA.token });
+    const outcomeA = await supervisorA.recoverRun(run.runId, {
+      gateToken: gateA.token,
+    });
     expect(outcomeA.statusAfter).toBe("RECOVERING");
 
     await launchCoordinator.release(gateA);
@@ -1061,7 +1174,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: "lease-B",
         ttlMs: 5000,
         timeoutMs: 50,
-      })
+      }),
     ).rejects.toThrow(TenantLaunchGateConflictError);
 
     // Verify token and holder remain unchanged
@@ -1097,7 +1210,7 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
           leaseId: "lease-B",
           ttlMs: 5000,
           timeoutMs: 50,
-        })
+        }),
       ).rejects.toThrow(TenantLaunchGateConflictError);
     } finally {
       killSpy.mockRestore();
@@ -1131,10 +1244,32 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
   // 24. (Milestone M1) In-memory expired ACQUIRED takeover has SQLite parity: owner must be confirmed dead
   it("Scenario 24: InMemoryTenantLaunchCoordinator refuses expired ACQUIRED takeover unless owner PID is confirmed dead", async () => {
     const inMem = new InMemoryTenantLaunchCoordinator(clock, 5);
-    const takeover = (runId: string, holderType: "WORKER" | "RECOVERY" = "RECOVERY") =>
-      inMem.acquire({ runId, holderType, holderId: "new-owner", leaseId: "lease-new", ttlMs: 5000, timeoutMs: 50, ownerPid: 98765 });
-    const seed = async (runId: string, holderType: "WORKER" | "RECOVERY", ownerPid?: number) =>
-      inMem.acquire({ runId, holderType, holderId: "old-owner", leaseId: "lease-old", ttlMs: 1000, ownerPid });
+    const takeover = (
+      runId: string,
+      holderType: "WORKER" | "RECOVERY" = "RECOVERY",
+    ) =>
+      inMem.acquire({
+        runId,
+        holderType,
+        holderId: "new-owner",
+        leaseId: "lease-new",
+        ttlMs: 5000,
+        timeoutMs: 50,
+        ownerPid: 98765,
+      });
+    const seed = async (
+      runId: string,
+      holderType: "WORKER" | "RECOVERY",
+      ownerPid?: number,
+    ) =>
+      inMem.acquire({
+        runId,
+        holderType,
+        holderId: "old-owner",
+        leaseId: "lease-old",
+        ttlMs: 1000,
+        ownerPid,
+      });
     const killWith = (code: string) =>
       vi.spyOn(process, "kill").mockImplementation(() => {
         const err: any = new Error(code);
@@ -1146,19 +1281,31 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       // Missing PID, live PID and indeterminate (EPERM) are all refused; gate is unchanged.
       const missing = await seed(`run-${holderType}-missing`, holderType);
       clock.advanceMs(2000);
-      await expect(takeover(`run-${holderType}-missing`)).rejects.toThrow(TenantLaunchGateConflictError);
-      expect(inMem.getGate(`run-${holderType}-missing`)?.token).toBe(missing.token);
+      await expect(takeover(`run-${holderType}-missing`)).rejects.toThrow(
+        TenantLaunchGateConflictError,
+      );
+      expect(inMem.getGate(`run-${holderType}-missing`)?.token).toBe(
+        missing.token,
+      );
 
-      const live = await seed(`run-${holderType}-live`, holderType, process.pid);
+      const live = await seed(
+        `run-${holderType}-live`,
+        holderType,
+        process.pid,
+      );
       clock.advanceMs(2000);
-      await expect(takeover(`run-${holderType}-live`)).rejects.toThrow(TenantLaunchGateConflictError);
+      await expect(takeover(`run-${holderType}-live`)).rejects.toThrow(
+        TenantLaunchGateConflictError,
+      );
       expect(inMem.getGate(`run-${holderType}-live`)?.token).toBe(live.token);
 
       const indet = await seed(`run-${holderType}-eperm`, holderType, 54321);
       clock.advanceMs(2000);
       const epermSpy = killWith("EPERM");
       try {
-        await expect(takeover(`run-${holderType}-eperm`)).rejects.toThrow(TenantLaunchGateConflictError);
+        await expect(takeover(`run-${holderType}-eperm`)).rejects.toThrow(
+          TenantLaunchGateConflictError,
+        );
       } finally {
         epermSpy.mockRestore();
       }
@@ -1182,7 +1329,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     clock.advanceMs(2000);
     const spy = killWith("ESRCH");
     try {
-      await expect(takeover("run-recovery-to-worker", "WORKER")).rejects.toThrow(TenantLaunchGateConflictError);
+      await expect(
+        takeover("run-recovery-to-worker", "WORKER"),
+      ).rejects.toThrow(TenantLaunchGateConflictError);
     } finally {
       spy.mockRestore();
     }
@@ -1190,7 +1339,14 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     // Same-holder re-acquire after expiry is unchanged (no liveness proof required).
     await seed("run-same-holder", "WORKER", process.pid);
     clock.advanceMs(2000);
-    const again = await inMem.acquire({ runId: "run-same-holder", holderType: "WORKER", holderId: "old-owner", leaseId: "lease-old2", ttlMs: 1000, ownerPid: process.pid });
+    const again = await inMem.acquire({
+      runId: "run-same-holder",
+      holderType: "WORKER",
+      holderId: "old-owner",
+      leaseId: "lease-old2",
+      ttlMs: 1000,
+      ownerPid: process.pid,
+    });
     expect(again.state).toBe("ACQUIRED");
   });
 
@@ -1214,7 +1370,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     const eventsBefore = store.getEventsForRun(run.runId).length;
 
     const tokens = new Map([[run.runId, gateA.token]]);
-    for (const opts of [{ supervisorId: "sup-B", quiescedGateTokens: tokens }, { quiescedGateTokens: tokens }]) {
+    for (const opts of [
+      { supervisorId: "sup-B", quiescedGateTokens: tokens },
+      { quiescedGateTokens: tokens },
+    ]) {
       const result = coordinator.recoverExpiredRuns(opts);
       expect(result.recoveredCount).toBe(0);
       expect(result.heldForQuiescenceRunIds).toContain(run.runId);
@@ -1222,11 +1381,16 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       expect(after.status).toBe(before.status);
       expect(after.version).toBe(before.version);
       expect(store.getEventsForRun(run.runId).length).toBe(eventsBefore);
-      expect(fs.existsSync(path.join(ws.hostPath, "active_data.txt"))).toBe(true);
+      expect(fs.existsSync(path.join(ws.hostPath, "active_data.txt"))).toBe(
+        true,
+      );
     }
 
     // The gate owner is admitted past the quiescence check.
-    const owner = coordinator.recoverExpiredRuns({ supervisorId: "sup-A", quiescedGateTokens: tokens });
+    const owner = coordinator.recoverExpiredRuns({
+      supervisorId: "sup-A",
+      quiescedGateTokens: tokens,
+    });
     expect(owner.heldForQuiescenceRunIds ?? []).not.toContain(run.runId);
 
     await launchCoordinator.release(gateA);
@@ -1234,18 +1398,40 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
   // 26. (Milestone M1.2) In-memory: invalid owner PIDs never authorize takeover (QUIESCED and expired ACQUIRED)
   it("Scenario 26: InMemoryTenantLaunchCoordinator refuses takeover for missing or invalid owner PIDs on QUIESCED and expired ACQUIRED gates", async () => {
-    const invalidPids: Array<number | undefined> = [undefined, 0, -7, -1, 1.5, Number.NaN];
+    const invalidPids: Array<number | undefined> = [
+      undefined,
+      0,
+      -7,
+      -1,
+      1.5,
+      Number.NaN,
+    ];
     const branches = [
       { label: "QUIESCED", holderType: "RECOVERY" as const, quiesce: true },
-      { label: "ACQUIRED/RECOVERY", holderType: "RECOVERY" as const, quiesce: false },
-      { label: "ACQUIRED/WORKER", holderType: "WORKER" as const, quiesce: false },
+      {
+        label: "ACQUIRED/RECOVERY",
+        holderType: "RECOVERY" as const,
+        quiesce: false,
+      },
+      {
+        label: "ACQUIRED/WORKER",
+        holderType: "WORKER" as const,
+        quiesce: false,
+      },
     ];
 
     for (const { label, holderType, quiesce } of branches) {
       for (const bad of invalidPids) {
         const inMem = new InMemoryTenantLaunchCoordinator(clock, 5);
         const runId = `run-sc26-${label}-${String(bad)}`;
-        const original = await inMem.acquire({ runId, holderType, holderId: "old-owner", leaseId: "lease-old", ttlMs: 1000, ownerPid: bad });
+        const original = await inMem.acquire({
+          runId,
+          holderType,
+          holderId: "old-owner",
+          leaseId: "lease-old",
+          ttlMs: 1000,
+          ownerPid: bad,
+        });
         if (quiesce) await inMem.markQuiescent(original);
         clock.advanceMs(2000);
 
@@ -1255,8 +1441,16 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         });
         try {
           await expect(
-            inMem.acquire({ runId, holderType: "RECOVERY", holderId: "new-owner", leaseId: "lease-new", ttlMs: 5000, timeoutMs: 50, ownerPid: 98765 }),
-            `${label} ownerPid=${String(bad)}`
+            inMem.acquire({
+              runId,
+              holderType: "RECOVERY",
+              holderId: "new-owner",
+              leaseId: "lease-new",
+              ttlMs: 5000,
+              timeoutMs: 50,
+              ownerPid: 98765,
+            }),
+            `${label} ownerPid=${String(bad)}`,
           ).rejects.toThrow(TenantLaunchGateConflictError);
           expect(killSpy).not.toHaveBeenCalled();
         } finally {
@@ -1278,7 +1472,11 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
   // Behavior before this change (expiry ignored; workspace disposed/requeued) was recorded by the earlier characterization.
   // ---------------------------------------------------------------------------------------------------------------
   describe("Scenario 27: F-3 expired QUIESCED gate does not authorize recovery", () => {
-    async function setupQuiescedGate(suffix: string, ttlMs: number, advanceMs: number) {
+    async function setupQuiescedGate(
+      suffix: string,
+      ttlMs: number,
+      advanceMs: number,
+    ) {
       const { run } = createIsolatedRun(suffix);
       const { ws } = await provisionAndStartRun(run.runId);
       const gate = await launchCoordinator.acquire({
@@ -1304,8 +1502,15 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         leaseId: r.leaseId,
         eventTypes: store.getEventsForRun(runId).map((e) => e.eventType),
         checkpoints: store.getCheckpoints(runId).length,
-        gate: { state: g.state, holderId: g.holderId, token: g.token, expiresAt: g.expiresAt },
-        workspaceFileExists: fs.existsSync(path.join(wsPath, "active_data.txt")),
+        gate: {
+          state: g.state,
+          holderId: g.holderId,
+          token: g.token,
+          expiresAt: g.expiresAt,
+        },
+        workspaceFileExists: fs.existsSync(
+          path.join(wsPath, "active_data.txt"),
+        ),
       };
     }
 
@@ -1322,9 +1527,14 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     it("A: recoverExpiredRuns holds the run and neither disposes the workspace nor requeues", async () => {
       const { run, ws, gate } = await setupQuiescedGate("sc27a", 2000, 6000); // gate expired 4s ago
       const before = observe(run.runId, ws.hostPath);
-      expect(new Date(before.gate.expiresAt).getTime()).toBeLessThan(new Date(clock.nowIso()).getTime());
+      expect(new Date(before.gate.expiresAt).getTime()).toBeLessThan(
+        new Date(clock.nowIso()).getTime(),
+      );
 
-      const result = coordinator.recoverExpiredRuns({ supervisorId: "sup-A", quiescedGateTokens: new Map([[run.runId, gate.token]]) });
+      const result = coordinator.recoverExpiredRuns({
+        supervisorId: "sup-A",
+        quiescedGateTokens: new Map([[run.runId, gate.token]]),
+      });
 
       expect(result.recoveredCount).toBe(0);
       expect(result.heldForQuiescenceRunIds).toContain(run.runId);
@@ -1336,7 +1546,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const { run, ws, gate } = await setupQuiescedGate("sc27b", 2000, 6000);
       const before = observe(run.runId, ws.hostPath);
 
-      const outcome = await newSupervisor().recoverRun(run.runId, { gateToken: gate.token });
+      const outcome = await newSupervisor().recoverRun(run.runId, {
+        gateToken: gate.token,
+      });
 
       expect(outcome.status).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
       expect(outcome.details).toContain("expired");
@@ -1345,11 +1557,21 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
     it("C: recoverMission throws TenantQuiescenceRequiredError and writes no checkpoint", async () => {
       const { run, ws, gate } = await setupQuiescedGate("sc27c", 2000, 6000);
-      const supLease = store.acquireSupervisorLease({ runId: run.runId, supervisorId: "sup-A", ttlMs: 10_000, nowIso: clock.nowIso() });
+      const supLease = store.acquireSupervisorLease({
+        runId: run.runId,
+        supervisorId: "sup-A",
+        ttlMs: 10_000,
+        nowIso: clock.nowIso(),
+      });
       const before = observe(run.runId, ws.hostPath);
 
       expect(() =>
-        coordinator.recoverMission({ runId: run.runId, supervisorId: "sup-A", supervisorLeaseId: supLease.leaseId, gateToken: gate.token })
+        coordinator.recoverMission({
+          runId: run.runId,
+          supervisorId: "sup-A",
+          supervisorLeaseId: supLease.leaseId,
+          gateToken: gate.token,
+        }),
       ).toThrow(TenantQuiescenceRequiredError);
 
       expect(observe(run.runId, ws.hostPath)).toEqual(before);
@@ -1358,15 +1580,29 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     it("boundary: a gate with 1ms of validity left is accepted; at exactly its expiry it is refused", async () => {
       // Worker lease is 5000ms, so advance 6000ms and size the gate TTL to leave exactly 1ms / 0ms.
       const fresh = await setupQuiescedGate("sc27d", 6001, 6000);
-      expect(new Date(store.getTenantLaunchGate(fresh.run.runId)!.expiresAt).getTime() - new Date(clock.nowIso()).getTime()).toBe(1);
-      const accepted = coordinator.recoverExpiredRuns({ supervisorId: "sup-A", quiescedGateTokens: new Map([[fresh.run.runId, fresh.gate.token]]) });
+      expect(
+        new Date(
+          store.getTenantLaunchGate(fresh.run.runId)!.expiresAt,
+        ).getTime() - new Date(clock.nowIso()).getTime(),
+      ).toBe(1);
+      const accepted = coordinator.recoverExpiredRuns({
+        supervisorId: "sup-A",
+        quiescedGateTokens: new Map([[fresh.run.runId, fresh.gate.token]]),
+      });
       expect(accepted.recoveredCount).toBe(1);
       expect(observe(fresh.run.runId, fresh.ws.hostPath).status).toBe("QUEUED");
 
       const edge = await setupQuiescedGate("sc27e", 6000, 6000);
-      expect(new Date(store.getTenantLaunchGate(edge.run.runId)!.expiresAt).getTime()).toBe(new Date(clock.nowIso()).getTime());
+      expect(
+        new Date(
+          store.getTenantLaunchGate(edge.run.runId)!.expiresAt,
+        ).getTime(),
+      ).toBe(new Date(clock.nowIso()).getTime());
       const before = observe(edge.run.runId, edge.ws.hostPath);
-      const refused = coordinator.recoverExpiredRuns({ supervisorId: "sup-A", quiescedGateTokens: new Map([[edge.run.runId, edge.gate.token]]) });
+      const refused = coordinator.recoverExpiredRuns({
+        supervisorId: "sup-A",
+        quiescedGateTokens: new Map([[edge.run.runId, edge.gate.token]]),
+      });
       expect(refused.heldForQuiescenceRunIds).toContain(edge.run.runId);
       expect(observe(edge.run.runId, edge.ws.hostPath)).toEqual(before);
     });
@@ -1374,7 +1610,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     it("D: recoverRun with recorded mutation intents refuses an expired QUIESCED gate before any rollback, cleanup or durable change (fresh-gate control proceeds)", async () => {
       const seed = async (suffix: string, gateTtlMs: number) => {
         const { run } = createIsolatedRun(suffix);
-        const { ws, claim } = await provisionAndStartRun(run.runId, `worker-${suffix}`);
+        const { ws, claim } = await provisionAndStartRun(
+          run.runId,
+          `worker-${suffix}`,
+        );
         const target = path.join(ws.hostPath, "file.txt");
         fs.writeFileSync(target, `original-${suffix}`);
         store.recordIntent({
@@ -1388,7 +1627,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
           baseDigest: "0".repeat(64),
           expectedResultingDigest: "1".repeat(64),
           snapshotRef: `snap-${suffix}`,
-          recoveryDedupToken: Buffer.from(suffix).toString("hex").padEnd(64, "0").slice(0, 64),
+          recoveryDedupToken: Buffer.from(suffix)
+            .toString("hex")
+            .padEnd(64, "0")
+            .slice(0, 64),
           lifecycleStatus: "RECORDED",
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -1409,17 +1651,36 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         const r = store.getRun(runId)!;
         return JSON.parse(
           JSON.stringify({
-            run: { status: r.status, version: r.version, attemptCount: r.attemptCount, leaseId: r.leaseId, currentWorkerId: r.currentWorkerId, leaseExpiresAt: r.leaseExpiresAt },
-            events: store.getEventsForRun(runId).map((e) => ({ eventId: e.eventId, eventType: e.eventType, sequence: (e as any).sequence })),
+            run: {
+              status: r.status,
+              version: r.version,
+              attemptCount: r.attemptCount,
+              leaseId: r.leaseId,
+              currentWorkerId: r.currentWorkerId,
+              leaseExpiresAt: r.leaseExpiresAt,
+            },
+            events: store
+              .getEventsForRun(runId)
+              .map((e) => ({
+                eventId: e.eventId,
+                eventType: e.eventType,
+                sequence: (e as any).sequence,
+              })),
             checkpoints: store.getCheckpoints(runId),
             intents: store.getIntentsForRun(runId),
             rollback: store.getRunRollback(runId),
             gate: store.getTenantLaunchGate(runId),
             supervisorLeases: store.getSupervisorLeasesForRun(runId),
             workspace: fs.existsSync(wsDir)
-              ? fs.readdirSync(wsDir).sort().map((name) => [name, fs.readFileSync(path.join(wsDir, name), "utf8")])
+              ? fs
+                  .readdirSync(wsDir)
+                  .sort()
+                  .map((name) => [
+                    name,
+                    fs.readFileSync(path.join(wsDir, name), "utf8"),
+                  ])
               : null,
-          })
+          }),
         );
       };
 
@@ -1430,21 +1691,38 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const expiredGate = store.getTenantLaunchGate(expired.run.runId)!;
       expect(expiredGate.holderId).toBe("sup-A");
       expect(expiredGate.state).toBe("QUIESCED");
-      expect(new Date(expiredGate.expiresAt).getTime()).toBeLessThan(new Date(clock.nowIso()).getTime());
-      expect(new Date(store.getTenantLaunchGate(control.run.runId)!.expiresAt).getTime()).toBeGreaterThan(new Date(clock.nowIso()).getTime());
+      expect(new Date(expiredGate.expiresAt).getTime()).toBeLessThan(
+        new Date(clock.nowIso()).getTime(),
+      );
+      expect(
+        new Date(
+          store.getTenantLaunchGate(control.run.runId)!.expiresAt,
+        ).getTime(),
+      ).toBeGreaterThan(new Date(clock.nowIso()).getTime());
 
       const engine = new DurableRollbackEngine(store);
       const executeRollback = vi.spyOn(engine, "executeRollback");
-      const supervisor = new RecoverySupervisor({ stateStore: store, rollbackEngine: engine, clock, supervisorId: "sup-A", workspaceResolver: () => root });
+      const supervisor = new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: engine,
+        clock,
+        supervisorId: "sup-A",
+        workspaceResolver: () => root,
+      });
 
       const before = capture(expired.run.runId, expired.ws.hostPath);
       expect(before.run.status).toBe("RUNNING");
       expect(before.intents).toHaveLength(1);
       expect(before.workspace).toEqual(
-        expect.arrayContaining([["active_data.txt", "live tenant mutation"], ["file.txt", "original-sc27d-expired"]])
+        expect.arrayContaining([
+          ["active_data.txt", "live tenant mutation"],
+          ["file.txt", "original-sc27d-expired"],
+        ]),
       );
 
-      const outcome = await supervisor.recoverRun(expired.run.runId, { gateToken: expired.gateToken });
+      const outcome = await supervisor.recoverRun(expired.run.runId, {
+        gateToken: expired.gateToken,
+      });
 
       // 1. skipped / not-quiesced outcome (with an expiry explanation)
       expect(outcome.status).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
@@ -1456,7 +1734,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       expect(capture(expired.run.runId, expired.ws.hostPath)).toEqual(before);
 
       // Control: with a fresh gate the same fixture proceeds into the rollback engine, so the refusal above is attributable to expiry.
-      const controlOutcome = await supervisor.recoverRun(control.run.runId, { gateToken: control.gateToken });
+      const controlOutcome = await supervisor.recoverRun(control.run.runId, {
+        gateToken: control.gateToken,
+      });
       expect(controlOutcome.status).not.toBe("SKIPPED_TENANTS_NOT_QUIESCED");
       expect(executeRollback).toHaveBeenCalledTimes(1);
       expect(executeRollback.mock.calls[0]![0].runId).toBe(control.run.runId);
@@ -1487,21 +1767,46 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const r = store.getRun(runId)!;
       return JSON.parse(
         JSON.stringify({
-          run: { status: r.status, version: r.version, attemptCount: r.attemptCount, leaseId: r.leaseId, currentWorkerId: r.currentWorkerId, leaseExpiresAt: r.leaseExpiresAt },
-          events: store.getEventsForRun(runId).map((e) => ({ eventId: e.eventId, eventType: e.eventType, sequence: (e as any).sequence })),
+          run: {
+            status: r.status,
+            version: r.version,
+            attemptCount: r.attemptCount,
+            leaseId: r.leaseId,
+            currentWorkerId: r.currentWorkerId,
+            leaseExpiresAt: r.leaseExpiresAt,
+          },
+          events: store
+            .getEventsForRun(runId)
+            .map((e) => ({
+              eventId: e.eventId,
+              eventType: e.eventType,
+              sequence: (e as any).sequence,
+            })),
           checkpoints: store.getCheckpoints(runId),
           intents: store.getIntentsForRun(runId),
           rollback: store.getRunRollback(runId),
           gate: store.getTenantLaunchGate(runId),
           supervisorLeases: store.getSupervisorLeasesForRun(runId),
           workspaceBinding: store.getRunWorkspaceBinding(runId),
-          workspace: fs.readdirSync(wsDir).sort().map((name) => [name, fs.readFileSync(path.join(wsDir, name), "utf8")]),
-        })
+          workspace: fs
+            .readdirSync(wsDir)
+            .sort()
+            .map((name) => [
+              name,
+              fs.readFileSync(path.join(wsDir, name), "utf8"),
+            ]),
+        }),
       );
     }
 
     const supervisorAs = (id: string) =>
-      new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: id, workspaceResolver: () => root });
+      new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: id,
+        workspaceResolver: () => root,
+      });
 
     it("backdated nowIso cannot make an expired gate fresh (recoverRun and recoverMission)", async () => {
       // Gate TTL 8s, worker lease 5s; after 9s the gate is expired by 1s and the worker lease long expired.
@@ -1509,20 +1814,40 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const b = await seedIsolated("sc28b", 8000);
       clock.advanceMs(9000);
       // A time between worker-lease expiry (t+5s) and gate expiry (t+8s): the gate looks fresh and the lease looks expired.
-      const backdated = new Date(new Date(clock.nowIso()).getTime() - 1500).toISOString();
-      expect(new Date(store.getTenantLaunchGate(a.run.runId)!.expiresAt).getTime()).toBeGreaterThan(new Date(backdated).getTime());
-      expect(new Date(store.getTenantLaunchGate(a.run.runId)!.expiresAt).getTime()).toBeLessThan(new Date(clock.nowIso()).getTime());
+      const backdated = new Date(
+        new Date(clock.nowIso()).getTime() - 1500,
+      ).toISOString();
+      expect(
+        new Date(store.getTenantLaunchGate(a.run.runId)!.expiresAt).getTime(),
+      ).toBeGreaterThan(new Date(backdated).getTime());
+      expect(
+        new Date(store.getTenantLaunchGate(a.run.runId)!.expiresAt).getTime(),
+      ).toBeLessThan(new Date(clock.nowIso()).getTime());
 
       const beforeRun = capture(a.run.runId, a.ws.hostPath);
-      const outcome = await supervisorAs("sup-A").recoverRun(a.run.runId, { nowIso: backdated, gateToken: a.gateToken });
+      const outcome = await supervisorAs("sup-A").recoverRun(a.run.runId, {
+        nowIso: backdated,
+        gateToken: a.gateToken,
+      });
       expect(outcome.status).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
       expect(outcome.details).toContain("expired");
       expect(capture(a.run.runId, a.ws.hostPath)).toEqual(beforeRun);
 
-      const supLease = store.acquireSupervisorLease({ runId: b.run.runId, supervisorId: "sup-A", ttlMs: 10_000, nowIso: clock.nowIso() });
+      const supLease = store.acquireSupervisorLease({
+        runId: b.run.runId,
+        supervisorId: "sup-A",
+        ttlMs: 10_000,
+        nowIso: clock.nowIso(),
+      });
       const beforeMission = capture(b.run.runId, b.ws.hostPath);
       expect(() =>
-        coordinator.recoverMission({ runId: b.run.runId, supervisorId: "sup-A", supervisorLeaseId: supLease.leaseId, nowIso: backdated, gateToken: b.gateToken })
+        coordinator.recoverMission({
+          runId: b.run.runId,
+          supervisorId: "sup-A",
+          supervisorLeaseId: supLease.leaseId,
+          nowIso: backdated,
+          gateToken: b.gateToken,
+        }),
       ).toThrow(TenantQuiescenceRequiredError);
       expect(capture(b.run.runId, b.ws.hostPath)).toEqual(beforeMission);
     });
@@ -1530,16 +1855,33 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     it("invalid nowIso fails closed for recoverRun, scanAndRecover and recoverMission without touching state", async () => {
       const a = await seedIsolated("sc28c", 30_000); // fresh gate: the invalid time is the only reason to refuse
       clock.advanceMs(6000);
-      const supLease = store.acquireSupervisorLease({ runId: a.run.runId, supervisorId: "sup-A", ttlMs: 10_000, nowIso: clock.nowIso() });
+      const supLease = store.acquireSupervisorLease({
+        runId: a.run.runId,
+        supervisorId: "sup-A",
+        ttlMs: 10_000,
+        nowIso: clock.nowIso(),
+      });
       const before = capture(a.run.runId, a.ws.hostPath);
       const supervisor = supervisorAs("sup-A");
 
       for (const bad of ["not-a-date", "", "2026-13-45T99:99:99Z"]) {
-        await expect(supervisor.recoverRun(a.run.runId, { nowIso: bad }), `recoverRun '${bad}'`).rejects.toThrow(MissingMutationAuthorityError);
-        await expect(supervisor.scanAndRecover({ nowIso: bad }), `scanAndRecover '${bad}'`).rejects.toThrow(MissingMutationAuthorityError);
+        await expect(
+          supervisor.recoverRun(a.run.runId, { nowIso: bad }),
+          `recoverRun '${bad}'`,
+        ).rejects.toThrow(MissingMutationAuthorityError);
+        await expect(
+          supervisor.scanAndRecover({ nowIso: bad }),
+          `scanAndRecover '${bad}'`,
+        ).rejects.toThrow(MissingMutationAuthorityError);
         expect(
-          () => coordinator.recoverMission({ runId: a.run.runId, supervisorId: "sup-A", supervisorLeaseId: supLease.leaseId, nowIso: bad }),
-          `recoverMission '${bad}'`
+          () =>
+            coordinator.recoverMission({
+              runId: a.run.runId,
+              supervisorId: "sup-A",
+              supervisorLeaseId: supLease.leaseId,
+              nowIso: bad,
+            }),
+          `recoverMission '${bad}'`,
         ).toThrow(MissingMutationAuthorityError);
       }
       expect(capture(a.run.runId, a.ws.hostPath)).toEqual(before);
@@ -1547,24 +1889,48 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
     it("future-dated nowIso cannot expire another supervisor's live supervisor lease", async () => {
       // In-process run (no gate requirement) so the supervisor lease is the only protection under test.
-      const task = coordinator.createTask({ title: "task-sc28d", inputPayload: {} });
-      createAndActivateContract(store, task.taskId, { policy: createDefaultInProcessPolicy("p-sc28d") });
-      const { run } = coordinator.createRun({ taskId: task.taskId, maxAttempts: 3, timeoutMs: 15_000 });
+      const task = coordinator.createTask({
+        title: "task-sc28d",
+        inputPayload: {},
+      });
+      createAndActivateContract(store, task.taskId, {
+        policy: createDefaultInProcessPolicy("p-sc28d"),
+      });
+      const { run } = coordinator.createRun({
+        taskId: task.taskId,
+        maxAttempts: 3,
+        timeoutMs: 15_000,
+      });
       const { ws } = await provisionAndStartRun(run.runId, "worker-sc28d");
       clock.advanceMs(6000); // worker lease expired
-      const holder = store.acquireSupervisorLease({ runId: run.runId, supervisorId: "sup-A", ttlMs: 60_000, nowIso: clock.nowIso() });
+      const holder = store.acquireSupervisorLease({
+        runId: run.runId,
+        supervisorId: "sup-A",
+        ttlMs: 60_000,
+        nowIso: clock.nowIso(),
+        // Simulate a crashed supervisor so a later lease holder can reclaim after expiry.
+        ownerPid: 2147483647,
+      });
       const before = capture(run.runId, ws.hostPath);
       expect(before.supervisorLeases).toHaveLength(1);
 
-      const future = new Date(new Date(clock.nowIso()).getTime() + 3_600_000).toISOString();
-      const outcome = await supervisorAs("sup-B").recoverRun(run.runId, { nowIso: future });
+      const future = new Date(
+        new Date(clock.nowIso()).getTime() + 3_600_000,
+      ).toISOString();
+      const outcome = await supervisorAs("sup-B").recoverRun(run.runId, {
+        nowIso: future,
+      });
 
       expect(outcome.status).toBe("SKIPPED_LOCKED_BY_ANOTHER_SUPERVISOR");
       // Snapshot covers run row, events, checkpoints, intents, rollback aggregate, gate row, supervisor leases, workspace binding
       // and workspace files; sup-A's lease is still ACTIVE. It does not cover rows of other runs or path-progress tables.
       expect(capture(run.runId, ws.hostPath)).toEqual(before);
-      expect(store.getSupervisorLeasesForRun(run.runId)[0]!.state).toBe("ACTIVE");
-      expect(store.getSupervisorLeasesForRun(run.runId)[0]!.leaseId).toBe(holder.leaseId);
+      expect(store.getSupervisorLeasesForRun(run.runId)[0]!.state).toBe(
+        "ACTIVE",
+      );
+      expect(store.getSupervisorLeasesForRun(run.runId)[0]!.leaseId).toBe(
+        holder.leaseId,
+      );
     });
 
     it("boundary: recoverRun and recoverMission treat a gate as fresh only while now < expiresAt (equality is expired)", async () => {
@@ -1576,17 +1942,41 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const supervisor = supervisorAs("sup-A");
 
       const equalBefore = capture(runEqual.run.runId, runEqual.ws.hostPath);
-      const refusedRun = await supervisor.recoverRun(runEqual.run.runId, { gateToken: runEqual.gateToken });
+      const refusedRun = await supervisor.recoverRun(runEqual.run.runId, {
+        gateToken: runEqual.gateToken,
+      });
       expect(refusedRun.status).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
-      expect(capture(runEqual.run.runId, runEqual.ws.hostPath)).toEqual(equalBefore);
-      const acceptedRun = await supervisor.recoverRun(runOneMs.run.runId, { gateToken: runOneMs.gateToken });
+      expect(capture(runEqual.run.runId, runEqual.ws.hostPath)).toEqual(
+        equalBefore,
+      );
+      const acceptedRun = await supervisor.recoverRun(runOneMs.run.runId, {
+        gateToken: runOneMs.gateToken,
+      });
       expect(acceptedRun.status).not.toBe("SKIPPED_TENANTS_NOT_QUIESCED");
 
-      const leaseFor = (runId: string) => store.acquireSupervisorLease({ runId, supervisorId: "sup-A", ttlMs: 10_000, nowIso: clock.nowIso() });
+      const leaseFor = (runId: string) =>
+        store.acquireSupervisorLease({
+          runId,
+          supervisorId: "sup-A",
+          ttlMs: 10_000,
+          nowIso: clock.nowIso(),
+        });
       const leaseEqual = leaseFor(missEqual.run.runId);
-      expect(() => coordinator.recoverMission({ runId: missEqual.run.runId, supervisorId: "sup-A", supervisorLeaseId: leaseEqual.leaseId, gateToken: missEqual.gateToken })).toThrow(TenantQuiescenceRequiredError);
+      expect(() =>
+        coordinator.recoverMission({
+          runId: missEqual.run.runId,
+          supervisorId: "sup-A",
+          supervisorLeaseId: leaseEqual.leaseId,
+          gateToken: missEqual.gateToken,
+        }),
+      ).toThrow(TenantQuiescenceRequiredError);
       const leaseOneMs = leaseFor(missOneMs.run.runId);
-      const accepted = coordinator.recoverMission({ runId: missOneMs.run.runId, supervisorId: "sup-A", supervisorLeaseId: leaseOneMs.leaseId, gateToken: missOneMs.gateToken });
+      const accepted = coordinator.recoverMission({
+        runId: missOneMs.run.runId,
+        supervisorId: "sup-A",
+        supervisorLeaseId: leaseOneMs.leaseId,
+        gateToken: missOneMs.gateToken,
+      });
       expect(accepted.run.runId).toBe(missOneMs.run.runId);
     });
   });
@@ -1597,9 +1987,18 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
   // ---------------------------------------------------------------------------------------------------------------
   describe("Scenario 29: F3-R2 lease-refused recoverRun leaves no workspace binding", () => {
     async function seedInProcessRun(suffix: string) {
-      const task = coordinator.createTask({ title: `task-${suffix}`, inputPayload: {} });
-      createAndActivateContract(store, task.taskId, { policy: createDefaultInProcessPolicy(`p-${suffix}`) });
-      const { run } = coordinator.createRun({ taskId: task.taskId, maxAttempts: 3, timeoutMs: 15_000 });
+      const task = coordinator.createTask({
+        title: `task-${suffix}`,
+        inputPayload: {},
+      });
+      createAndActivateContract(store, task.taskId, {
+        policy: createDefaultInProcessPolicy(`p-${suffix}`),
+      });
+      const { run } = coordinator.createRun({
+        taskId: task.taskId,
+        maxAttempts: 3,
+        timeoutMs: 15_000,
+      });
       const { ws } = await provisionAndStartRun(run.runId, `worker-${suffix}`);
       clock.advanceMs(6000); // worker lease expired, run eligible for recovery
       return { run, ws };
@@ -1609,25 +2008,57 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const r = store.getRun(runId)!;
       return JSON.parse(
         JSON.stringify({
-          run: { status: r.status, version: r.version, attemptCount: r.attemptCount, leaseId: r.leaseId, currentWorkerId: r.currentWorkerId, leaseExpiresAt: r.leaseExpiresAt },
-          events: store.getEventsForRun(runId).map((e) => ({ eventId: e.eventId, eventType: e.eventType, sequence: (e as any).sequence })),
+          run: {
+            status: r.status,
+            version: r.version,
+            attemptCount: r.attemptCount,
+            leaseId: r.leaseId,
+            currentWorkerId: r.currentWorkerId,
+            leaseExpiresAt: r.leaseExpiresAt,
+          },
+          events: store
+            .getEventsForRun(runId)
+            .map((e) => ({
+              eventId: e.eventId,
+              eventType: e.eventType,
+              sequence: (e as any).sequence,
+            })),
           checkpoints: store.getCheckpoints(runId),
           intents: store.getIntentsForRun(runId),
           rollback: store.getRunRollback(runId),
           gate: store.getTenantLaunchGate(runId),
           supervisorLeases: store.getSupervisorLeasesForRun(runId),
           workspaceBinding: store.getRunWorkspaceBinding(runId),
-          workspace: fs.readdirSync(wsDir).sort().map((name) => [name, fs.readFileSync(path.join(wsDir, name), "utf8")]),
-        })
+          workspace: fs
+            .readdirSync(wsDir)
+            .sort()
+            .map((name) => [
+              name,
+              fs.readFileSync(path.join(wsDir, name), "utf8"),
+            ]),
+        }),
       );
     }
 
     const supervisorAs = (id: string) =>
-      new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: id, workspaceResolver: () => root });
+      new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: id,
+        workspaceResolver: () => root,
+      });
 
     it("unbound run: a refused supervisor (resolver or explicit root) persists no binding; the lease holder later binds", async () => {
       const { run, ws } = await seedInProcessRun("sc29a");
-      store.acquireSupervisorLease({ runId: run.runId, supervisorId: "sup-A", ttlMs: 60_000, nowIso: clock.nowIso() });
+      store.acquireSupervisorLease({
+        runId: run.runId,
+        supervisorId: "sup-A",
+        ttlMs: 60_000,
+        nowIso: clock.nowIso(),
+        // Simulate a crashed supervisor so a later lease holder can reclaim after expiry.
+        ownerPid: 2147483647,
+      });
       const before = capture(run.runId, ws.hostPath);
       expect(before.workspaceBinding).toBeNull();
 
@@ -1635,7 +2066,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       expect(viaResolver.status).toBe("SKIPPED_LOCKED_BY_ANOTHER_SUPERVISOR");
       expect(store.getRunWorkspaceBinding(run.runId)).toBeNull();
 
-      const viaExplicit = await supervisorAs("sup-B").recoverRun(run.runId, { workspaceRoot: root });
+      const viaExplicit = await supervisorAs("sup-B").recoverRun(run.runId, {
+        workspaceRoot: root,
+      });
       expect(viaExplicit.status).toBe("SKIPPED_LOCKED_BY_ANOTHER_SUPERVISOR");
 
       expect(capture(run.runId, ws.hostPath)).toEqual(before);
@@ -1644,13 +2077,22 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       clock.advanceMs(61_000);
       const recovered = await supervisorAs("sup-B").recoverRun(run.runId);
       expect(recovered.status).not.toBe("SKIPPED_LOCKED_BY_ANOTHER_SUPERVISOR");
-      expect(store.getRunWorkspaceBinding(run.runId)).toBe(fs.realpathSync(root));
+      expect(store.getRunWorkspaceBinding(run.runId)).toBe(
+        fs.realpathSync(root),
+      );
     });
 
     it("pre-bound run: a refused supervisor leaves the existing binding and all other state unchanged", async () => {
       const { run, ws } = await seedInProcessRun("sc29b");
       store.bindRunWorkspace(run.runId, fs.realpathSync(root), clock.nowIso());
-      store.acquireSupervisorLease({ runId: run.runId, supervisorId: "sup-A", ttlMs: 60_000, nowIso: clock.nowIso() });
+      store.acquireSupervisorLease({
+        runId: run.runId,
+        supervisorId: "sup-A",
+        ttlMs: 60_000,
+        nowIso: clock.nowIso(),
+        // Simulate a crashed supervisor so a later lease holder can reclaim after expiry.
+        ownerPid: 2147483647,
+      });
       const before = capture(run.runId, ws.hostPath);
       expect(before.workspaceBinding).toBe(fs.realpathSync(root));
 
@@ -1663,7 +2105,8 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     // The three tests below use deterministic seams only: the workspaceResolver callback runs after the (still unbound)
     // binding was read and before the lease is acquired, so a bind performed inside it is a controlled concurrent writer;
     // store.releaseSupervisorLease is spied to fail; a crash after lease acquisition is the lease row left behind.
-    const competingRoot = () => fs.realpathSync(fs.mkdtempSync(path.join(tempDir, "competing-")));
+    const competingRoot = () =>
+      fs.realpathSync(fs.mkdtempSync(path.join(tempDir, "competing-")));
     const racingSupervisor = (id: string, other: string) =>
       new RecoverySupervisor({
         stateStore: store,
@@ -1683,7 +2126,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       expect(before.workspaceBinding).toBeNull();
       expect(before.supervisorLeases).toHaveLength(0);
 
-      await expect(racingSupervisor("sup-A", other).recoverRun(run.runId)).rejects.toThrow(WorkspaceBindingConflictError);
+      await expect(
+        racingSupervisor("sup-A", other).recoverRun(run.runId),
+      ).rejects.toThrow(WorkspaceBindingConflictError);
 
       const after = capture(run.runId, ws.hostPath);
       // The only binding is the competitor's; the recovering supervisor persisted none of its own.
@@ -1693,7 +2138,11 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       expect(after.supervisorLeases[0].supervisorId).toBe("sup-A");
       expect(after.supervisorLeases[0].state).toBe("RELEASED");
       // No run transition, event, checkpoint, intent, rollback, gate or workspace-file change.
-      expect({ ...after, workspaceBinding: before.workspaceBinding, supervisorLeases: before.supervisorLeases }).toEqual(before);
+      expect({
+        ...after,
+        workspaceBinding: before.workspaceBinding,
+        supervisorLeases: before.supervisorLeases,
+      }).toEqual(before);
     });
 
     it("B: when the lease release also fails, the original binding error still propagates, nothing else changes, and the lease stays ACTIVE until its TTL", async () => {
@@ -1701,9 +2150,11 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const other = competingRoot();
       const before = capture(run.runId, ws.hostPath);
 
-      const releaseSpy = vi.spyOn(store, "releaseSupervisorLease").mockImplementation(() => {
-        throw new Error("release failed: database is locked");
-      });
+      const releaseSpy = vi
+        .spyOn(store, "releaseSupervisorLease")
+        .mockImplementation(() => {
+          throw new Error("release failed: database is locked");
+        });
       let thrown: unknown;
       let releaseCalls = -1;
       try {
@@ -1722,17 +2173,30 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const after = capture(run.runId, ws.hostPath);
       expect(after.supervisorLeases).toHaveLength(1);
       expect(after.supervisorLeases[0].state).toBe("ACTIVE"); // residual lease: release failed
-      expect({ ...after, workspaceBinding: before.workspaceBinding, supervisorLeases: before.supervisorLeases }).toEqual(before);
+      expect({
+        ...after,
+        workspaceBinding: before.workspaceBinding,
+        supervisorLeases: before.supervisorLeases,
+      }).toEqual(before);
 
       // Documented retry delay: the same supervisor id is refused while the leaked lease is unexpired...
-      const sameId = new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: "sup-A" });
-      const refused = await sameId.recoverRun(run.runId, { workspaceRoot: other });
+      const sameId = new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: "sup-A",
+      });
+      const refused = await sameId.recoverRun(run.runId, {
+        workspaceRoot: other,
+      });
       expect(refused.status).toBe("SKIPPED_LOCKED_BY_ANOTHER_SUPERVISOR");
       expect(refused.details).toContain("already holds an unexpired lease");
 
       // ...and recovers once the lease TTL (30s default) has elapsed.
       clock.advanceMs(31_000);
-      const resumed = await sameId.recoverRun(run.runId, { workspaceRoot: other });
+      const resumed = await sameId.recoverRun(run.runId, {
+        workspaceRoot: other,
+      });
       expect(resumed.status).not.toBe("SKIPPED_LOCKED_BY_ANOTHER_SUPERVISOR");
       expect(store.getRunWorkspaceBinding(run.runId)).toBe(other);
     });
@@ -1740,7 +2204,12 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     it("C: crash after lease acquisition and before binding leaves no binding; the same id is refused until expiry, then recovers and binds", async () => {
       const { run, ws } = await seedInProcessRun("sc29e");
       // The state a crash at that point leaves behind: an ACTIVE supervisor lease, no binding.
-      store.acquireSupervisorLease({ runId: run.runId, supervisorId: "sup-A", ttlMs: 30_000, nowIso: clock.nowIso() });
+      store.acquireSupervisorLease({
+        runId: run.runId,
+        supervisorId: "sup-A",
+        ttlMs: 30_000,
+        nowIso: clock.nowIso(),
+      });
       const before = capture(run.runId, ws.hostPath);
       expect(before.workspaceBinding).toBeNull();
 
@@ -1752,7 +2221,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       clock.advanceMs(31_000);
       const recovered = await restarted.recoverRun(run.runId);
       expect(recovered.status).not.toBe("SKIPPED_LOCKED_BY_ANOTHER_SUPERVISOR");
-      expect(store.getRunWorkspaceBinding(run.runId)).toBe(fs.realpathSync(root));
+      expect(store.getRunWorkspaceBinding(run.runId)).toBe(
+        fs.realpathSync(root),
+      );
       const leases = store.getSupervisorLeasesForRun(run.runId);
       expect(leases[0]!.state).toBe("EXPIRED"); // the crashed holder's lease was fenced out
       expect(new Set(leases.map((l) => l.leaseId)).size).toBe(leases.length); // new lease id for the new attempt
@@ -1766,23 +2237,61 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     type GateState = "QUIESCED" | "ACQUIRED";
 
     // "missing" means no PID recorded (an explicit undefined would fall back to the default parameter value).
-    async function seed(state: GateState, holderType: "WORKER" | "RECOVERY" = "RECOVERY", ownerPid: number | "missing" = OLD_PID) {
+    async function seed(
+      state: GateState,
+      holderType: "WORKER" | "RECOVERY" = "RECOVERY",
+      ownerPid: number | "missing" = OLD_PID,
+    ) {
       const inMem = new InMemoryTenantLaunchCoordinator(clock, 5);
       const runId = `run-sc30-${state}-${holderType}-${String(ownerPid)}`;
-      const gate = await inMem.acquire({ runId, holderType, holderId: "sup-A", leaseId: "lease-A", ttlMs: 1000, ownerPid: ownerPid === "missing" ? undefined : ownerPid });
+      const gate = await inMem.acquire({
+        runId,
+        holderType,
+        holderId: "sup-A",
+        leaseId: "lease-A",
+        ttlMs: 1000,
+        ownerPid: ownerPid === "missing" ? undefined : ownerPid,
+      });
       if (state === "QUIESCED") await inMem.markQuiescent(gate);
       return { inMem, runId, gate };
     }
-    const contend = (inMem: InMemoryTenantLaunchCoordinator, runId: string, pid: number | undefined = NEW_PID, holderId = "sup-A") =>
-      inMem.acquire({ runId, holderType: "RECOVERY", holderId, leaseId: "lease-B", ttlMs: 5000, timeoutMs: 50, ownerPid: pid });
+    const contend = (
+      inMem: InMemoryTenantLaunchCoordinator,
+      runId: string,
+      pid: number | undefined = NEW_PID,
+      holderId = "sup-A",
+    ) =>
+      inMem.acquire({
+        runId,
+        holderType: "RECOVERY",
+        holderId,
+        leaseId: "lease-B",
+        ttlMs: 5000,
+        timeoutMs: 50,
+        ownerPid: pid,
+      });
     const kill = (code: string | null) =>
       vi.spyOn(process, "kill").mockImplementation(() => {
         if (code === null) return true; // process exists
         throw Object.assign(new Error(code), { code });
       });
-    const unchanged = (inMem: InMemoryTenantLaunchCoordinator, runId: string, original: { token: string; holderId: string; state: string; ownerPid?: number }) => {
+    const unchanged = (
+      inMem: InMemoryTenantLaunchCoordinator,
+      runId: string,
+      original: {
+        token: string;
+        holderId: string;
+        state: string;
+        ownerPid?: number;
+      },
+    ) => {
       const g = inMem.getGate(runId)!;
-      expect({ token: g.token, holderId: g.holderId, state: g.state, ownerPid: g.ownerPid }).toEqual({
+      expect({
+        token: g.token,
+        holderId: g.holderId,
+        state: g.state,
+        ownerPid: g.ownerPid,
+      }).toEqual({
         token: original.token,
         holderId: original.holderId,
         state: original.state,
@@ -1797,16 +2306,28 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
         const alive = kill(null);
         try {
-          await expect(contend(inMem, runId)).rejects.toThrow(TenantLaunchGateConflictError);
+          await expect(contend(inMem, runId)).rejects.toThrow(
+            TenantLaunchGateConflictError,
+          );
           expect(alive).toHaveBeenCalledWith(OLD_PID, 0);
         } finally {
           alive.mockRestore();
         }
-        unchanged(inMem, runId, { token: gate.token, holderId: "sup-A", state: gate.state === "ACQUIRED" && state === "QUIESCED" ? "QUIESCED" : state, ownerPid: OLD_PID });
+        unchanged(inMem, runId, {
+          token: gate.token,
+          holderId: "sup-A",
+          state:
+            gate.state === "ACQUIRED" && state === "QUIESCED"
+              ? "QUIESCED"
+              : state,
+          ownerPid: OLD_PID,
+        });
 
         const eperm = kill("EPERM");
         try {
-          await expect(contend(inMem, runId)).rejects.toThrow(TenantLaunchGateConflictError);
+          await expect(contend(inMem, runId)).rejects.toThrow(
+            TenantLaunchGateConflictError,
+          );
         } finally {
           eperm.mockRestore();
         }
@@ -1830,7 +2351,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
             clock.advanceMs(2000);
             const spy = kill("ESRCH"); // would authorize if consulted
             try {
-              await expect(contend(inMem, runId, contenderPid), `ownerPid=${String(bad)} contender=${contenderPid}`).rejects.toThrow(TenantLaunchGateConflictError);
+              await expect(
+                contend(inMem, runId, contenderPid),
+                `ownerPid=${String(bad)} contender=${contenderPid}`,
+              ).rejects.toThrow(TenantLaunchGateConflictError);
               expect(spy).not.toHaveBeenCalled();
             } finally {
               spy.mockRestore();
@@ -1843,11 +2367,16 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
       it(`${state}: malformed expiry with the same ID never authorizes takeover from a different PID`, async () => {
         const { inMem, runId, gate } = await seed(state);
-        (inMem as any).gates.set(runId, { ...inMem.getGate(runId)!, expiresAt: "not-a-date" });
+        (inMem as any).gates.set(runId, {
+          ...inMem.getGate(runId)!,
+          expiresAt: "not-a-date",
+        });
         clock.advanceMs(2000);
         const spy = kill("ESRCH");
         try {
-          await expect(contend(inMem, runId)).rejects.toThrow(TenantLaunchGateConflictError);
+          await expect(contend(inMem, runId)).rejects.toThrow(
+            TenantLaunchGateConflictError,
+          );
           expect(spy).not.toHaveBeenCalled();
         } finally {
           spy.mockRestore();
@@ -1881,7 +2410,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         clock.advanceMs(2000);
         const alive = kill(null);
         try {
-          await expect(contend(inMem, runId, NEW_PID, "sup-B")).rejects.toThrow(TenantLaunchGateConflictError);
+          await expect(contend(inMem, runId, NEW_PID, "sup-B")).rejects.toThrow(
+            TenantLaunchGateConflictError,
+          );
         } finally {
           alive.mockRestore();
         }
@@ -1921,8 +2452,21 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const r = store.getRun(runId)!;
       return JSON.parse(
         JSON.stringify({
-          run: { status: r.status, version: r.version, attemptCount: r.attemptCount, leaseId: r.leaseId, currentWorkerId: r.currentWorkerId, leaseExpiresAt: r.leaseExpiresAt },
-          events: store.getEventsForRun(runId).map((e) => ({ eventId: e.eventId, eventType: e.eventType, sequence: (e as any).sequence })),
+          run: {
+            status: r.status,
+            version: r.version,
+            attemptCount: r.attemptCount,
+            leaseId: r.leaseId,
+            currentWorkerId: r.currentWorkerId,
+            leaseExpiresAt: r.leaseExpiresAt,
+          },
+          events: store
+            .getEventsForRun(runId)
+            .map((e) => ({
+              eventId: e.eventId,
+              eventType: e.eventType,
+              sequence: (e as any).sequence,
+            })),
           checkpoints: store.getCheckpoints(runId),
           intents: store.getIntentsForRun(runId),
           rollback: store.getRunRollback(runId),
@@ -1930,32 +2474,70 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
           // Supervisor leases are deliberately not part of this snapshot: the recoverMission harness acquires one itself.
           // A refused recovery must still leave run, events, checkpoints, intents, rollback, gate, binding and files untouched.
           workspaceBinding: store.getRunWorkspaceBinding(runId),
-          workspace: fs.readdirSync(wsDir).sort().map((name) => [name, fs.readFileSync(path.join(wsDir, name), "utf8")]),
-        })
+          workspace: fs
+            .readdirSync(wsDir)
+            .sort()
+            .map((name) => [
+              name,
+              fs.readFileSync(path.join(wsDir, name), "utf8"),
+            ]),
+        }),
       );
     }
 
     const supervisor = () =>
-      new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: "sup-A", workspaceResolver: () => root });
+      new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: "sup-A",
+        workspaceResolver: () => root,
+      });
 
     // One uniform way to attempt each of the three recovery paths with a given token (undefined = none supplied).
     type Path = "recoverRun" | "recoverExpiredRuns" | "recoverMission";
-    const PATHS: Path[] = ["recoverRun", "recoverExpiredRuns", "recoverMission"];
-    async function attempt(path_: Path, runId: string, token: string | undefined): Promise<"AUTHORIZED" | "REFUSED"> {
+    const PATHS: Path[] = [
+      "recoverRun",
+      "recoverExpiredRuns",
+      "recoverMission",
+    ];
+    async function attempt(
+      path_: Path,
+      runId: string,
+      token: string | undefined,
+    ): Promise<"AUTHORIZED" | "REFUSED"> {
       if (path_ === "recoverRun") {
-        const outcome = await supervisor().recoverRun(runId, { gateToken: token });
-        return outcome.status === "SKIPPED_TENANTS_NOT_QUIESCED" ? "REFUSED" : "AUTHORIZED";
+        const outcome = await supervisor().recoverRun(runId, {
+          gateToken: token,
+        });
+        return outcome.status === "SKIPPED_TENANTS_NOT_QUIESCED"
+          ? "REFUSED"
+          : "AUTHORIZED";
       }
       if (path_ === "recoverExpiredRuns") {
         const result = coordinator.recoverExpiredRuns({
           supervisorId: "sup-A",
-          ...(token !== undefined ? { quiescedGateTokens: new Map([[runId, token]]) } : {}),
+          ...(token !== undefined
+            ? { quiescedGateTokens: new Map([[runId, token]]) }
+            : {}),
         });
-        return (result.heldForQuiescenceRunIds ?? []).includes(runId) ? "REFUSED" : "AUTHORIZED";
+        return (result.heldForQuiescenceRunIds ?? []).includes(runId)
+          ? "REFUSED"
+          : "AUTHORIZED";
       }
-      const lease = store.acquireSupervisorLease({ runId, supervisorId: "sup-A", ttlMs: 10_000, nowIso: clock.nowIso() });
+      const lease = store.acquireSupervisorLease({
+        runId,
+        supervisorId: "sup-A",
+        ttlMs: 10_000,
+        nowIso: clock.nowIso(),
+      });
       try {
-        coordinator.recoverMission({ runId, supervisorId: "sup-A", supervisorLeaseId: lease.leaseId, ...(token !== undefined ? { gateToken: token } : {}) });
+        coordinator.recoverMission({
+          runId,
+          supervisorId: "sup-A",
+          supervisorLeaseId: lease.leaseId,
+          ...(token !== undefined ? { gateToken: token } : {}),
+        });
         return "AUTHORIZED";
       } catch (err) {
         if (err instanceof TenantQuiescenceRequiredError) return "REFUSED";
@@ -1972,13 +2554,21 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
 
         const beforeMissing = capture(missing.run.runId, missing.ws.hostPath);
         expect(await attempt(p, missing.run.runId, undefined)).toBe("REFUSED");
-        expect(capture(missing.run.runId, missing.ws.hostPath)).toEqual(beforeMissing);
+        expect(capture(missing.run.runId, missing.ws.hostPath)).toEqual(
+          beforeMissing,
+        );
 
         const beforeWrong = capture(wrong.run.runId, wrong.ws.hostPath);
-        expect(await attempt(p, wrong.run.runId, "not-the-gate-token")).toBe("REFUSED");
-        expect(capture(wrong.run.runId, wrong.ws.hostPath)).toEqual(beforeWrong);
+        expect(await attempt(p, wrong.run.runId, "not-the-gate-token")).toBe(
+          "REFUSED",
+        );
+        expect(capture(wrong.run.runId, wrong.ws.hostPath)).toEqual(
+          beforeWrong,
+        );
 
-        expect(await attempt(p, right.run.runId, right.gate.token)).toBe("AUTHORIZED");
+        expect(await attempt(p, right.run.runId, right.gate.token)).toBe(
+          "AUTHORIZED",
+        );
       });
 
       it(`${p}: same-holder reacquisition issues a new token and invalidates the previous authorization`, async () => {
@@ -2001,13 +2591,24 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         }
 
         const before = capture(stale.run.runId, stale.ws.hostPath);
-        expect(await attempt(p, stale.run.runId, stale.gate.token)).toBe("REFUSED"); // previous generation
+        expect(await attempt(p, stale.run.runId, stale.gate.token)).toBe(
+          "REFUSED",
+        ); // previous generation
         expect(capture(stale.run.runId, stale.ws.hostPath)).toEqual(before);
-        expect(await attempt(p, fresh.run.runId, (fresh as any).current.token)).toBe("AUTHORIZED"); // current generation
+        expect(
+          await attempt(p, fresh.run.runId, (fresh as any).current.token),
+        ).toBe("AUTHORIZED"); // current generation
       });
 
       it(`${p}: released, quarantined, expired and differently-held gates are rejected even with the matching token`, async () => {
-        const cases: Array<{ label: string; build: () => Promise<{ run: { runId: string }; ws: { hostPath: string }; token: string }> }> = [
+        const cases: Array<{
+          label: string;
+          build: () => Promise<{
+            run: { runId: string };
+            ws: { hostPath: string };
+            token: string;
+          }>;
+        }> = [
           {
             label: "released",
             build: async () => {
@@ -2035,7 +2636,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
             label: "held by another supervisor",
             build: async () => {
               const { run } = createIsolatedRun(`sc31-${p}-foreign`);
-              const { ws } = await provisionAndStartRun(run.runId, `worker-sc31-${p}-foreign`);
+              const { ws } = await provisionAndStartRun(
+                run.runId,
+                `worker-sc31-${p}-foreign`,
+              );
               const gate = await launchCoordinator.acquire({
                 runId: run.runId,
                 holderType: "RECOVERY",
@@ -2050,13 +2654,20 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
           },
         ];
         const built = [];
-        for (const c of cases) built.push({ label: c.label, ...(await c.build()) });
+        for (const c of cases)
+          built.push({ label: c.label, ...(await c.build()) });
         clock.advanceMs(6000);
 
         for (const b of built) {
           const before = capture(b.run.runId, b.ws.hostPath);
-          expect(await attempt(p, b.run.runId, b.token), `${p} / ${b.label}`).toBe("REFUSED");
-          expect(capture(b.run.runId, b.ws.hostPath), `${p} / ${b.label} unchanged`).toEqual(before);
+          expect(
+            await attempt(p, b.run.runId, b.token),
+            `${p} / ${b.label}`,
+          ).toBe("REFUSED");
+          expect(
+            capture(b.run.runId, b.ws.hostPath),
+            `${p} / ${b.label} unchanged`,
+          ).toEqual(before);
         }
       });
     }
@@ -2064,18 +2675,40 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
     it("a second sweeper's pre-pass (same supervisor id and PID) replaces the generation; the first generation can no longer authorize in-flight recovery", async () => {
       const { run, ws } = await seed("sc31-sweepers");
       // seed() left a QUIESCED gate; release it so both pre-passes below acquire through the real flow.
-      await launchCoordinator.release((await launchCoordinator.acquire({ runId: run.runId, holderType: "RECOVERY", holderId: "sup-A", leaseId: "x", ttlMs: 30_000, ownerPid: process.pid })));
+      await launchCoordinator.release(
+        await launchCoordinator.acquire({
+          runId: run.runId,
+          holderType: "RECOVERY",
+          holderId: "sup-A",
+          leaseId: "x",
+          ttlMs: 30_000,
+          ownerPid: process.pid,
+        }),
+      );
       clock.advanceMs(6000);
       const config = {
-        tenantModelOf: tenantModelFromContract((id: string, v: number) => coordinator.getContract(id, v)),
-        port: { quiesceRun: async () => ({ status: "QUIESCENT" as const, stopped: 0 }) },
+        tenantModelOf: tenantModelFromContract((id: string, v: number) =>
+          coordinator.getContract(id, v),
+        ),
+        port: {
+          quiesceRun: async () => ({
+            status: "QUIESCENT" as const,
+            stopped: 0,
+          }),
+        },
         launchCoordinator,
         supervisorId: "sup-A",
         supervisorPid: process.pid,
       };
 
-      const first = await runTenantQuiescencePrePass([store.getRun(run.runId)!], config);
-      const second = await runTenantQuiescencePrePass([store.getRun(run.runId)!], config); // same id + pid: re-entry, new generation
+      const first = await runTenantQuiescencePrePass(
+        [store.getRun(run.runId)!],
+        config,
+      );
+      const second = await runTenantQuiescencePrePass(
+        [store.getRun(run.runId)!],
+        config,
+      ); // same id + pid: re-entry, new generation
       const t1 = first.quiescedGateTokens.get(run.runId)!;
       const t2 = second.quiescedGateTokens.get(run.runId)!;
       expect(t1).toBeTruthy();
@@ -2083,14 +2716,28 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       expect(t2).not.toBe(t1);
 
       const before = capture(run.runId, ws.hostPath);
-      const staleScan = await supervisor().scanAndRecover({ quiescedRunIds: new Set(first.quiescedRunIds), quiescedGateTokens: first.quiescedGateTokens });
-      expect(staleScan.outcomes.find((o) => o.runId === run.runId)!.status).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
-      const staleRetry = coordinator.recoverExpiredRuns({ supervisorId: "sup-A", quiescedRunIds: new Set(first.quiescedRunIds), quiescedGateTokens: first.quiescedGateTokens });
+      const staleScan = await supervisor().scanAndRecover({
+        quiescedRunIds: new Set(first.quiescedRunIds),
+        quiescedGateTokens: first.quiescedGateTokens,
+      });
+      expect(
+        staleScan.outcomes.find((o) => o.runId === run.runId)!.status,
+      ).toBe("SKIPPED_TENANTS_NOT_QUIESCED");
+      const staleRetry = coordinator.recoverExpiredRuns({
+        supervisorId: "sup-A",
+        quiescedRunIds: new Set(first.quiescedRunIds),
+        quiescedGateTokens: first.quiescedGateTokens,
+      });
       expect(staleRetry.heldForQuiescenceRunIds).toContain(run.runId);
       expect(capture(run.runId, ws.hostPath)).toEqual(before);
 
-      const currentScan = await supervisor().scanAndRecover({ quiescedRunIds: new Set(second.quiescedRunIds), quiescedGateTokens: second.quiescedGateTokens });
-      expect(currentScan.outcomes.find((o) => o.runId === run.runId)!.status).not.toBe("SKIPPED_TENANTS_NOT_QUIESCED");
+      const currentScan = await supervisor().scanAndRecover({
+        quiescedRunIds: new Set(second.quiescedRunIds),
+        quiescedGateTokens: second.quiescedGateTokens,
+      });
+      expect(
+        currentScan.outcomes.find((o) => o.runId === run.runId)!.status,
+      ).not.toBe("SKIPPED_TENANTS_NOT_QUIESCED");
     });
 
     it("token propagates end to end through RecoverySweeper.sweepOnce and authorizes both recovery halves", async () => {
@@ -2099,13 +2746,23 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       clock.advanceMs(6000);
       quiescenceVerdict = { status: "QUIESCENT", stopped: 1 };
 
-      const sup = new RecoverySupervisor({ stateStore: store, rollbackEngine: new DurableRollbackEngine(store), clock, supervisorId: "sup-e2e" });
+      const sup = new RecoverySupervisor({
+        stateStore: store,
+        rollbackEngine: new DurableRollbackEngine(store),
+        clock,
+        supervisorId: "sup-e2e",
+      });
       const scanSpy = vi.spyOn(sup, "scanAndRecover");
       const retrySpy = vi.spyOn(coordinator, "recoverExpiredRuns");
       const sweeper = new RecoverySweeper({
         supervisor: sup,
         coordinator,
-        tenantQuiescence: { tenantModelOf: tenantModelFromContract((id, v) => coordinator.getContract(id, v)), port: mockQuiescencePort },
+        tenantQuiescence: {
+          tenantModelOf: tenantModelFromContract((id, v) =>
+            coordinator.getContract(id, v),
+          ),
+          port: mockQuiescencePort,
+        },
       });
 
       const result = await sweeper.sweepOnce();
@@ -2115,16 +2772,27 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       expect(scanTokens.get(run.runId)).toBeTruthy();
       expect(retryTokens.get(run.runId)).toBe(scanTokens.get(run.runId));
       // The propagated token is the generation recorded durably on the gate row (which is RELEASED after the sweep).
-      expect(store.getTenantLaunchGate(run.runId)!.token).toBe(scanTokens.get(run.runId));
+      expect(store.getTenantLaunchGate(run.runId)!.token).toBe(
+        scanTokens.get(run.runId),
+      );
       expect(result.heldForTenantsRunIds).toEqual([]);
       expect(result.retry.recoveredCount).toBe(1);
       expect(coordinator.getRun(run.runId)!.status).toBe("QUEUED");
     });
 
     it("in-process recovery needs no gate token and is unchanged", async () => {
-      const task = coordinator.createTask({ title: "task-sc31-inproc", inputPayload: {} });
-      createAndActivateContract(store, task.taskId, { policy: createDefaultInProcessPolicy("p-sc31-inproc") });
-      const { run } = coordinator.createRun({ taskId: task.taskId, maxAttempts: 3, timeoutMs: 15_000 });
+      const task = coordinator.createTask({
+        title: "task-sc31-inproc",
+        inputPayload: {},
+      });
+      createAndActivateContract(store, task.taskId, {
+        policy: createDefaultInProcessPolicy("p-sc31-inproc"),
+      });
+      const { run } = coordinator.createRun({
+        taskId: task.taskId,
+        maxAttempts: 3,
+        timeoutMs: 15_000,
+      });
       await provisionAndStartRun(run.runId, "worker-sc31-inproc");
       clock.advanceMs(6000);
 
@@ -2141,7 +2809,10 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
   describe("Scenario 32: Gate-Generation Fencing: In-Flight Recovery Interception (F-5.3)", () => {
     async function seed(suffix: string, gateTtlMs = 30_000) {
       const { run } = createIsolatedRun(suffix);
-      const { ws, claim } = await provisionAndStartRun(run.runId, `worker-${suffix}`);
+      const { ws, claim } = await provisionAndStartRun(
+        run.runId,
+        `worker-${suffix}`,
+      );
       const gate = await launchCoordinator.acquire({
         runId: run.runId,
         holderType: "RECOVERY",
@@ -2168,53 +2839,58 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       });
 
       let intercepted = false;
-      const realExecuteRollback = rollbackEngine.executeRollback.bind(rollbackEngine);
-      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(async (options) => {
-        intercepted = true;
-        // Recovery is in-flight: supervisor lease is held!
-        // Same-owner, same-PID re-entry attempt must be rejected fail-closed.
-        expect(() => {
-          store.acquireTenantLaunchGate({
-            runId: run.runId,
-            holderType: "RECOVERY",
-            holderId: "sup-A",
-            leaseId: "lease-sup-A-second",
-            nowIso: clock.nowIso(),
-            ttlMs: 30_000,
-            ownerPid: process.pid,
-          });
-        }).toThrow(TenantLaunchGateConflictError);
+      const realExecuteRollback =
+        rollbackEngine.executeRollback.bind(rollbackEngine);
+      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(
+        async (options) => {
+          intercepted = true;
+          // Recovery is in-flight: supervisor lease is held!
+          // Same-owner, same-PID re-entry attempt must be rejected fail-closed.
+          expect(() => {
+            store.acquireTenantLaunchGate({
+              runId: run.runId,
+              holderType: "RECOVERY",
+              holderId: "sup-A",
+              leaseId: "lease-sup-A-second",
+              nowIso: clock.nowIso(),
+              ttlMs: 30_000,
+              ownerPid: process.pid,
+            });
+          }).toThrow(TenantLaunchGateConflictError);
 
-        // Different-owner takeover attempt must also be rejected fail-closed.
-        expect(() => {
-          store.acquireTenantLaunchGate({
-            runId: run.runId,
-            holderType: "RECOVERY",
-            holderId: "sup-B",
-            leaseId: "lease-sup-B",
-            nowIso: clock.nowIso(),
-            ttlMs: 30_000,
-            ownerPid: 99999,
-          });
-        }).toThrow(TenantLaunchGateConflictError);
+          // Different-owner takeover attempt must also be rejected fail-closed.
+          expect(() => {
+            store.acquireTenantLaunchGate({
+              runId: run.runId,
+              holderType: "RECOVERY",
+              holderId: "sup-B",
+              leaseId: "lease-sup-B",
+              nowIso: clock.nowIso(),
+              ttlMs: 30_000,
+              ownerPid: 99999,
+            });
+          }).toThrow(TenantLaunchGateConflictError);
 
-        // Worker launch gate acquisition must also be rejected fail-closed.
-        expect(() => {
-          store.acquireTenantLaunchGate({
-            runId: run.runId,
-            holderType: "WORKER",
-            holderId: "worker-contender",
-            leaseId: "lease-worker-contender",
-            nowIso: clock.nowIso(),
-            ttlMs: 30_000,
-            ownerPid: 99998,
-          });
-        }).toThrow(TenantLaunchGateConflictError);
+          // Worker launch gate acquisition must also be rejected fail-closed.
+          expect(() => {
+            store.acquireTenantLaunchGate({
+              runId: run.runId,
+              holderType: "WORKER",
+              holderId: "worker-contender",
+              leaseId: "lease-worker-contender",
+              nowIso: clock.nowIso(),
+              ttlMs: 30_000,
+              ownerPid: 99998,
+            });
+          }).toThrow(TenantLaunchGateConflictError);
 
-        return realExecuteRollback(options);
+          return realExecuteRollback(options);
+        },
+      );
+
+      const outcome = await supervisor.recoverRun(run.runId, {
+        gateToken: gate.token,
       });
-
-      const outcome = await supervisor.recoverRun(run.runId, { gateToken: gate.token });
       expect(intercepted).toBe(true);
       expect(outcome.status).toBe("RECOVERED_UNVERIFIED");
     });
@@ -2223,7 +2899,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const { run, ws, claim, gate } = await seed("sc32-token-replaced");
       const target = path.join(ws.hostPath, "created_by_worker.txt");
       fs.writeFileSync(target, "content before rollback");
-      const sha = createHash("sha256").update("content before rollback").digest("hex");
+      const sha = createHash("sha256")
+        .update("content before rollback")
+        .digest("hex");
 
       store.recordIntent({
         mutationId: "mut-sc32-token",
@@ -2236,7 +2914,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         baseDigest: "ABSENT",
         expectedResultingDigest: sha,
         snapshotRef: path.join(ws.hostPath, "dummy.snap"),
-        recoveryDedupToken: createHash("sha256").update("dedup-sc32-token").digest("hex"),
+        recoveryDedupToken: createHash("sha256")
+          .update("dedup-sc32-token")
+          .digest("hex"),
         lifecycleStatus: "COMMITTED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2252,17 +2932,28 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         workspaceResolver: (runId) => path.join(root, `ws-${runId}`),
       });
 
-      const realExecuteRollback = rollbackEngine.executeRollback.bind(rollbackEngine);
-      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(async (options) => {
-        // Simulate out-of-band token divergence in SQLite while in-flight recovery is paused
-        (store as any).db.prepare(`UPDATE tenant_launch_gates SET token = 'superseded-token' WHERE run_id = ?`).run(run.runId);
-        return realExecuteRollback(options);
-      });
+      const realExecuteRollback =
+        rollbackEngine.executeRollback.bind(rollbackEngine);
+      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(
+        async (options) => {
+          // Simulate out-of-band token divergence in SQLite while in-flight recovery is paused
+          (store as any).db
+            .prepare(
+              `UPDATE tenant_launch_gates SET token = 'superseded-token' WHERE run_id = ?`,
+            )
+            .run(run.runId);
+          return realExecuteRollback(options);
+        },
+      );
 
-      const outcome = await supervisor.recoverRun(run.runId, { gateToken: gate.token });
+      const outcome = await supervisor.recoverRun(run.runId, {
+        gateToken: gate.token,
+      });
       expect(outcome.status).toBe("FAILED");
       expect(outcome.details).toContain("Rollback aborted fail-closed");
-      expect(outcome.error).toContain("Tenant launch gate authority invalidated");
+      expect(outcome.error).toContain(
+        "Tenant launch gate authority invalidated",
+      );
 
       // Verify destructive write was blocked: target file still exists on disk!
       expect(fs.existsSync(target)).toBe(true);
@@ -2273,7 +2964,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const { run, ws, claim, gate } = await seed("sc32-lease-expired");
       const target = path.join(ws.hostPath, "created_by_worker.txt");
       fs.writeFileSync(target, "preserved content");
-      const sha = createHash("sha256").update("preserved content").digest("hex");
+      const sha = createHash("sha256")
+        .update("preserved content")
+        .digest("hex");
 
       store.recordIntent({
         mutationId: "mut-sc32-lease",
@@ -2286,7 +2979,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         baseDigest: "ABSENT",
         expectedResultingDigest: sha,
         snapshotRef: path.join(ws.hostPath, "dummy.snap"),
-        recoveryDedupToken: createHash("sha256").update("dedup-sc32-lease").digest("hex"),
+        recoveryDedupToken: createHash("sha256")
+          .update("dedup-sc32-lease")
+          .digest("hex"),
         lifecycleStatus: "COMMITTED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2303,14 +2998,19 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         workspaceResolver: () => root,
       });
 
-      const realExecuteRollback = rollbackEngine.executeRollback.bind(rollbackEngine);
-      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(async (options) => {
-        // Advance clock past supervisor lease expiry while recovery is paused before rollback
-        clock.advanceMs(40_000);
-        return realExecuteRollback(options);
-      });
+      const realExecuteRollback =
+        rollbackEngine.executeRollback.bind(rollbackEngine);
+      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(
+        async (options) => {
+          // Advance clock past supervisor lease expiry while recovery is paused before rollback
+          clock.advanceMs(40_000);
+          return realExecuteRollback(options);
+        },
+      );
 
-      const outcome = await supervisor.recoverRun(run.runId, { gateToken: gate.token });
+      const outcome = await supervisor.recoverRun(run.runId, {
+        gateToken: gate.token,
+      });
       expect(outcome.status).toBe("FAILED");
       expect(outcome.details).toContain("Rollback aborted fail-closed");
 
@@ -2323,7 +3023,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const { run, ws, claim, gate } = await seed("sc32-gate-expired", 10_000);
       const target = path.join(ws.hostPath, "created_by_worker.txt");
       fs.writeFileSync(target, "preserved content");
-      const sha = createHash("sha256").update("preserved content").digest("hex");
+      const sha = createHash("sha256")
+        .update("preserved content")
+        .digest("hex");
 
       store.recordIntent({
         mutationId: "mut-sc32-gate-exp",
@@ -2336,7 +3038,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         baseDigest: "ABSENT",
         expectedResultingDigest: sha,
         snapshotRef: path.join(ws.hostPath, "dummy.snap"),
-        recoveryDedupToken: createHash("sha256").update("dedup-sc32-gate-exp").digest("hex"),
+        recoveryDedupToken: createHash("sha256")
+          .update("dedup-sc32-gate-exp")
+          .digest("hex"),
         lifecycleStatus: "COMMITTED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2354,17 +3058,24 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         workspaceResolver: (runId) => path.join(root, `ws-${runId}`),
       });
 
-      const realExecuteRollback = rollbackEngine.executeRollback.bind(rollbackEngine);
-      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(async (options) => {
-        // Advance clock past gate expiry (10s) but within supervisor lease (60s)
-        clock.advanceMs(10_000);
-        return realExecuteRollback(options);
-      });
+      const realExecuteRollback =
+        rollbackEngine.executeRollback.bind(rollbackEngine);
+      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(
+        async (options) => {
+          // Advance clock past gate expiry (10s) but within supervisor lease (60s)
+          clock.advanceMs(10_000);
+          return realExecuteRollback(options);
+        },
+      );
 
-      const outcome = await supervisor.recoverRun(run.runId, { gateToken: gate.token });
+      const outcome = await supervisor.recoverRun(run.runId, {
+        gateToken: gate.token,
+      });
       expect(outcome.status).toBe("FAILED");
       expect(outcome.details).toContain("Rollback aborted fail-closed");
-      expect(outcome.error).toContain("Tenant launch gate authority invalidated");
+      expect(outcome.error).toContain(
+        "Tenant launch gate authority invalidated",
+      );
 
       // Target file remains untouched
       expect(fs.existsSync(target)).toBe(true);
@@ -2374,7 +3085,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const { run, ws, claim, gate } = await seed("sc32-gate-quarantined");
       const target = path.join(ws.hostPath, "created_by_worker.txt");
       fs.writeFileSync(target, "preserved content");
-      const sha = createHash("sha256").update("preserved content").digest("hex");
+      const sha = createHash("sha256")
+        .update("preserved content")
+        .digest("hex");
 
       store.recordIntent({
         mutationId: "mut-sc32-gate-quar",
@@ -2387,7 +3100,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         baseDigest: "ABSENT",
         expectedResultingDigest: sha,
         snapshotRef: path.join(ws.hostPath, "dummy.snap"),
-        recoveryDedupToken: createHash("sha256").update("dedup-sc32-gate-quar").digest("hex"),
+        recoveryDedupToken: createHash("sha256")
+          .update("dedup-sc32-gate-quar")
+          .digest("hex"),
         lifecycleStatus: "COMMITTED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2403,16 +3118,27 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         workspaceResolver: (runId) => path.join(root, `ws-${runId}`),
       });
 
-      const realExecuteRollback = rollbackEngine.executeRollback.bind(rollbackEngine);
-      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(async (options) => {
-        (store as any).db.prepare(`UPDATE tenant_launch_gates SET state = 'QUARANTINED' WHERE run_id = ?`).run(run.runId);
-        return realExecuteRollback(options);
-      });
+      const realExecuteRollback =
+        rollbackEngine.executeRollback.bind(rollbackEngine);
+      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(
+        async (options) => {
+          (store as any).db
+            .prepare(
+              `UPDATE tenant_launch_gates SET state = 'QUARANTINED' WHERE run_id = ?`,
+            )
+            .run(run.runId);
+          return realExecuteRollback(options);
+        },
+      );
 
-      const outcome = await supervisor.recoverRun(run.runId, { gateToken: gate.token });
+      const outcome = await supervisor.recoverRun(run.runId, {
+        gateToken: gate.token,
+      });
       expect(outcome.status).toBe("FAILED");
       expect(outcome.details).toContain("Rollback aborted fail-closed");
-      expect(outcome.error).toContain("Tenant launch gate authority invalidated");
+      expect(outcome.error).toContain(
+        "Tenant launch gate authority invalidated",
+      );
 
       expect(fs.existsSync(target)).toBe(true);
     });
@@ -2421,7 +3147,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const { run, ws, claim, gate } = await seed("sc32-gate-deleted");
       const target = path.join(ws.hostPath, "created_by_worker.txt");
       fs.writeFileSync(target, "preserved content");
-      const sha = createHash("sha256").update("preserved content").digest("hex");
+      const sha = createHash("sha256")
+        .update("preserved content")
+        .digest("hex");
 
       store.recordIntent({
         mutationId: "mut-sc32-gate-del",
@@ -2434,7 +3162,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         baseDigest: "ABSENT",
         expectedResultingDigest: sha,
         snapshotRef: path.join(ws.hostPath, "dummy.snap"),
-        recoveryDedupToken: createHash("sha256").update("dedup-sc32-gate-del").digest("hex"),
+        recoveryDedupToken: createHash("sha256")
+          .update("dedup-sc32-gate-del")
+          .digest("hex"),
         lifecycleStatus: "COMMITTED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2450,16 +3180,25 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         workspaceResolver: (runId) => path.join(root, `ws-${runId}`),
       });
 
-      const realExecuteRollback = rollbackEngine.executeRollback.bind(rollbackEngine);
-      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(async (options) => {
-        (store as any).db.prepare(`DELETE FROM tenant_launch_gates WHERE run_id = ?`).run(run.runId);
-        return realExecuteRollback(options);
-      });
+      const realExecuteRollback =
+        rollbackEngine.executeRollback.bind(rollbackEngine);
+      vi.spyOn(rollbackEngine, "executeRollback").mockImplementation(
+        async (options) => {
+          (store as any).db
+            .prepare(`DELETE FROM tenant_launch_gates WHERE run_id = ?`)
+            .run(run.runId);
+          return realExecuteRollback(options);
+        },
+      );
 
-      const outcome = await supervisor.recoverRun(run.runId, { gateToken: gate.token });
+      const outcome = await supervisor.recoverRun(run.runId, {
+        gateToken: gate.token,
+      });
       expect(outcome.status).toBe("FAILED");
       expect(outcome.details).toContain("Rollback aborted fail-closed");
-      expect(outcome.error).toContain("Tenant launch gate authority invalidated");
+      expect(outcome.error).toContain(
+        "Tenant launch gate authority invalidated",
+      );
 
       expect(fs.existsSync(target)).toBe(true);
     });
@@ -2469,7 +3208,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
       const hostReal = fs.realpathSync(ws.hostPath);
       const target = path.join(hostReal, "created_by_worker.txt");
       fs.writeFileSync(target, "content to rollback");
-      const sha = createHash("sha256").update("content to rollback").digest("hex");
+      const sha = createHash("sha256")
+        .update("content to rollback")
+        .digest("hex");
 
       store.recordIntent({
         mutationId: "mut-sc32-valid",
@@ -2482,7 +3223,9 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         baseDigest: "ABSENT",
         expectedResultingDigest: sha,
         snapshotRef: path.join(hostReal, "dummy.snap"),
-        recoveryDedupToken: createHash("sha256").update("dedup-sc32-valid").digest("hex"),
+        recoveryDedupToken: createHash("sha256")
+          .update("dedup-sc32-valid")
+          .digest("hex"),
         lifecycleStatus: "COMMITTED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2495,10 +3238,14 @@ describe("Milestone 2.4A.9: Recovery Safety Boundary Remediation", () => {
         rollbackEngine,
         clock,
         supervisorId: "sup-A",
-        workspaceResolver: (runId) => fs.realpathSync(path.join(root, `ws-${runId}`)),
+        workspaceResolver: (runId) =>
+          fs.realpathSync(path.join(root, `ws-${runId}`)),
       });
 
-      const outcome = await supervisor.recoverRun(run.runId, { gateToken: gate.token, workspaceRoot: hostReal });
+      const outcome = await supervisor.recoverRun(run.runId, {
+        gateToken: gate.token,
+        workspaceRoot: hostReal,
+      });
       expect(outcome.error).toBeUndefined();
       expect(outcome.status).toBe("RECOVERED");
       expect(outcome.rollbackStatus).toBe("COMPLETED");

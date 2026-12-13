@@ -28,7 +28,7 @@ import {
 } from "../../src/domain/tool.js";
 import {
   formatModelFacingToolCatalog,
-  inspectToolProjection,
+  
   projectToolDefinition,
   TOOL_SEMANTIC_METADATA,
 } from "../../src/domain/tool-projection.js";
@@ -36,20 +36,18 @@ import { ProposalValidator } from "../../src/application/proposal-validator.js";
 import {
   deriveActionableValidationGuidance,
   AgentStepController,
-  DEFAULT_STEP_CONTROLLER_BUDGET,
+  
 } from "../../src/application/agent-step-controller.js";
 import { LineAnchoredEditor } from "../../src/production/repair/line-anchored-editor.js";
-import { EditFileToolAdapter } from "../../src/adapters/tools/edit-file.tool-adapter.js";
 import {
   createExecutionPolicy,
   createMissionContract,
   createResourceLimits,
-  createVerificationSpec,
-  MissionContract,
+  
+  
 } from "../../src/domain/index.js";
 import { ContextSnapshot, DEFAULT_CONTEXT_BUDGET } from "../../src/domain/context.js";
 import { RunSnapshot } from "../../src/domain/invariants.js";
-import { ToolExecutionContext } from "../../src/ports/tool-adapter.port.js";
 import { WorkspacePort } from "../../src/ports/workspace.port.js";
 import { WorkerRuntime } from "../../src/application/worker-runtime.js";
 import { RunCoordinator } from "../../src/application/run-coordinator.js";
@@ -308,15 +306,16 @@ describe("Phase 48A: Edit-Tool Contract Hardening & Recovery Feedback", () => {
     const clock = new SystemClock();
     const coordinator = new RunCoordinator(stateStore, clock);
 
-    const mockWorkspacePort: WorkspacePort = {
-      provisionWorkspace: async (p) => ({
+    const mockWorkspacePort = {
+      provisionWorkspace: async (p: Parameters<WorkspacePort["provisionWorkspace"]>[0]) => ({
         workspaceId: p.workspaceId,
+        runId: p.runId,
         hostPath: tempDir,
         containerMountPath: "/workspace",
+        createdAt: clock.nowIso(),
+        maxWorkspaceBytes: p.maxWorkspaceBytes,
       }),
-      cleanWorkspace: async () => {},
-      isWorkspaceActive: async () => true,
-    };
+    } as unknown as WorkspacePort;
 
     const workerRuntime = new WorkerRuntime({
       workerId: "worker-test-48a",
@@ -396,7 +395,8 @@ describe("Phase 48A: Edit-Tool Contract Hardening & Recovery Feedback", () => {
         } else {
           capturedSnapshotStep2 = req.contextSnapshot;
           return {
-            finishReason: "STOP",
+            finishReason: "ERROR",
+            error: "Recovery scenario stopping the brain loop.",
           };
         }
       }

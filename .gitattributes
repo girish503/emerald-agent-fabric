@@ -1,0 +1,3 @@
+scratch/phase4*.json -text
+scratch/phase*.json -text
+.gitattributes text eol=lf

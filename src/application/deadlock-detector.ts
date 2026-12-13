@@ -253,7 +253,10 @@ export class DeadlockDetector {
         } while (w !== v);
 
         // A component represents a cycle if it has > 1 node or a self-loop
-        if (scc.length > 1 || (scc.length === 1 && (this.adjacencyList.get(scc[0])?.has(scc[0]) ?? false))) {
+        const root = scc[0];
+        const hasSelfLoop =
+          root !== undefined && (this.adjacencyList.get(root)?.has(root) ?? false);
+        if (scc.length > 1 || (scc.length === 1 && hasSelfLoop)) {
           sccs.push(scc.sort());
         }
       }
@@ -382,8 +385,7 @@ export class DeadlockDetector {
     // Deduplicate cycles with identical node set
     const seenCycleKeys = new Set<string>();
 
-    for (let i = 0; i < rawCycles.length; i++) {
-      const cycle = rawCycles[i];
+    for (const cycle of rawCycles) {
       const canonicalKey = [...cycle].sort().join("|");
       if (!seenCycleKeys.has(canonicalKey)) {
         seenCycleKeys.add(canonicalKey);

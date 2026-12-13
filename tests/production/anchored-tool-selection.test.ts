@@ -24,6 +24,31 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import { execFileSync } from "node:child_process";
+
+let cachedGitExecutable: string | undefined;
+function getGitExecutable(): string {
+  if (cachedGitExecutable) return cachedGitExecutable;
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:/Program Files/Git/bin/git.exe",
+          "C:/Program Files/Git/cmd/git.exe",
+          "git.exe",
+          "git",
+        ]
+      : ["git"];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore" });
+      cachedGitExecutable = candidate;
+      return candidate;
+    } catch {
+      // Fall through to the next candidate; PATH can expose a blocked git shim.
+    }
+  }
+  throw new Error("No usable git executable found");
+}
+const gitExecutable = getGitExecutable();
 import {
   CalibrationManifestLoader,
   ANCHORED_EDIT_DEMONSTRATION_VERSION,
@@ -94,10 +119,13 @@ describe("Production V1.7: Anchored Edit Tool-Selection Calibration", () => {
       lineAnchoredEditingEnabled: true,
     });
 
-    const explicitFalsePrompt = manifestLoader.buildUntrustedPromptForModel(task, {
-      lineAnchoredEditingEnabled: true,
-      anchoredEditDemonstrationEnabled: false,
-    });
+    const explicitFalsePrompt = manifestLoader.buildUntrustedPromptForModel(
+      task,
+      {
+        lineAnchoredEditingEnabled: true,
+        anchoredEditDemonstrationEnabled: false,
+      },
+    );
 
     expect(defaultPrompt).toBe(explicitFalsePrompt);
   });
@@ -107,7 +135,9 @@ describe("Production V1.7: Anchored Edit Tool-Selection Calibration", () => {
     const manifest = manifestLoader.loadManifest();
     for (const task of manifest.tasks) {
       // Must not mention task source filenames
-      expect(ANCHORED_EDIT_DEMONSTRATION_FRAGMENT).not.toContain(task.sourceFile);
+      expect(ANCHORED_EDIT_DEMONSTRATION_FRAGMENT).not.toContain(
+        task.sourceFile,
+      );
       // Must not mention task test filenames
       expect(ANCHORED_EDIT_DEMONSTRATION_FRAGMENT).not.toContain(task.testFile);
       // Must not mention task IDs
@@ -122,18 +152,28 @@ describe("Production V1.7: Anchored Edit Tool-Selection Calibration", () => {
   it("5. should preserve tool capability mapping for edit_file_anchor and write_file", () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
-    expect(gateway["mapToolToCapability"]("edit_file_anchor")).toBe("WRITE_TEMPORARY_OUTPUT");
-    expect(gateway["mapToolToCapability"]("write_file")).toBe("WRITE_TEMPORARY_OUTPUT");
+    expect(gateway["mapToolToCapability"]("edit_file_anchor")).toBe(
+      "WRITE_TEMPORARY_OUTPUT",
+    );
+    expect(gateway["mapToolToCapability"]("write_file")).toBe(
+      "WRITE_TEMPORARY_OUTPUT",
+    );
   });
 
   // 6. Valid structured requests reaching the tool gateway
   it("6. should route a valid edit_file_anchor structured request through the gateway successfully", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
     const gateway = new ProductionToolGateway(governance);
 
     const testFence: CapabilityFence = {
@@ -372,22 +412,39 @@ describe("Production V1.7: Anchored Edit Tool-Selection Calibration", () => {
       tempDir,
     );
 
-    expect(fs.readFileSync(userFile, "utf8")).toBe("# User Notes: Do Not Overwrite");
+    expect(fs.readFileSync(userFile, "utf8")).toBe(
+      "# User Notes: Do Not Overwrite",
+    );
     expect(fs.readFileSync(targetFile, "utf8")).toBe("const x = 2;\n");
   });
 
   // 14. No automatic commits or pushes
   it("14. should ensure anchored edits execute with zero automatic git commits or pushes", () => {
-    execFileSync("git", ["init"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.name", "Test"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "test@test.local"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["init"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["config", "user.name", "Test"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
+    execFileSync(gitExecutable, ["config", "user.email", "test@test.local"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
 
     const target = path.join(tempDir, "main.js");
     fs.writeFileSync(target, "let val = 1;\n", "utf8");
-    execFileSync("git", ["add", "main.js"], { cwd: tempDir, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "init"], { cwd: tempDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["add", "main.js"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
+    execFileSync(gitExecutable, ["commit", "-m", "init"], {
+      cwd: tempDir,
+      stdio: "ignore",
+    });
 
-    const initialSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tempDir, encoding: "utf8" }).trim();
+    const initialSha = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    }).trim();
 
     editor.applyEdit(
       {
@@ -398,10 +455,16 @@ describe("Production V1.7: Anchored Edit Tool-Selection Calibration", () => {
       tempDir,
     );
 
-    const finalSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tempDir, encoding: "utf8" }).trim();
+    const finalSha = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    }).trim();
     expect(initialSha).toBe(finalSha);
 
-    const status = execFileSync("git", ["status", "--porcelain"], { cwd: tempDir, encoding: "utf8" });
+    const status = execFileSync(gitExecutable, ["status", "--porcelain"], {
+      cwd: tempDir,
+      encoding: "utf8",
+    });
     expect(status).toContain("M main.js");
   });
 
@@ -409,10 +472,14 @@ describe("Production V1.7: Anchored Edit Tool-Selection Calibration", () => {
   it("15. should confirm calibration and SWE-bench manifests remain byte-identical", () => {
     const calibLoader = new CalibrationManifestLoader();
     expect(calibLoader.loadManifest().taskCount).toBe(5);
-    expect(calibLoader.loadManifest().manifestHash).toBe("150cbb79005a238fe4d8712b4a7d0ced1ce9ebe031c33101990027be63236676");
+    expect(calibLoader.loadManifest().manifestHash).toBe(
+      "150cbb79005a238fe4d8712b4a7d0ced1ce9ebe031c33101990027be63236676",
+    );
 
     const sweLoader = new BenchmarkManifestLoader();
     expect(sweLoader.loadManifest().taskCount).toBe(15);
-    expect(sweLoader.loadManifest().manifestHash).toBe("d61852584504ced781f6cb9ca1d10d527aba52eb697ce8488840c34bed29f4a8");
+    expect(sweLoader.loadManifest().manifestHash).toBe(
+      "d61852584504ced781f6cb9ca1d10d527aba52eb697ce8488840c34bed29f4a8",
+    );
   });
 });

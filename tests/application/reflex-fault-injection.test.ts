@@ -1122,24 +1122,27 @@ describe("Phase 8.6 — Reflex Fault Injection & Fail-Safe Recovery", () => {
       }));
 
       const controller = new AgentStepController({
-        coordinator,
-        stateStore,
-        workerRuntime,
-        agentBrain,
-        proposalValidator,
-        clock,
-        reflex: noopReflex,
-      });
+              coordinator,
+              stateStore,
+              workerRuntime,
+              agentBrain,
+              proposalValidator,
+              clock,
+              reflex: noopReflex,
+              // This fixture contract declares no verification specifications; BASELINE mode is
+              // being tested here for reflex isolation, so the operator opt-in is explicit.
+              allowUnverifiedCompletion: true,
+            });
 
-      const result = await controller.runStepLoop({
-        runId,
-        workerId,
-        leaseId,
-        budget: { maxSteps: 5 },
-      });
+            const result = await controller.runStepLoop({
+              runId,
+              workerId,
+              leaseId,
+              budget: { maxSteps: 5 },
+            });
 
-      expect(result.terminalReason).toBe("COMPLETED");
-      expect(result.totalActions).toBe(1);
+            expect(result.terminalReason).toBe("COMPLETED");
+            expect(result.totalActions).toBe(1);
 
       for (const entry of result.transcript) {
         expect(entry.reflexEvidence).toBeUndefined();

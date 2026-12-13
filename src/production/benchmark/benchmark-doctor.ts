@@ -109,7 +109,12 @@ export class BenchmarkDoctor {
     const evaluatedModels: ModelHardwareProfile[] = [];
 
     try {
-      const res = await fetch(`${this.ollamaEndpoint}/api/tags`);
+      // Bound the Ollama probe so a stalled/hung endpoint cannot block diagnostics
+      // indefinitely (and therefore cannot blow a test's timeout). This mirrors the
+      // 5s AbortSignal used by fetchOllamaModelInventory in the model router.
+      const res = await fetch(`${this.ollamaEndpoint}/api/tags`, {
+        signal: AbortSignal.timeout(5000),
+      });
       if (res.ok) {
         ollamaStatus = "AVAILABLE";
         const body = (await res.json()) as { models?: Array<{ name: string; size: number }> };

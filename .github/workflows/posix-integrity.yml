@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   posix-gate:
-    name: POSIX Integrity & Baseline Quality Gate
+    name: Production Build, Typecheck & Smoke Gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -30,8 +30,17 @@ jobs:
       - name: Install dependencies (clean install)
         run: npm ci
 
-      - name: Verify TypeScript diagnostic baseline
-        run: node scripts/ci/check-tsc-baseline.js
+      - name: Build all production modules
+        run: npm run build
+
+      - name: Typecheck production sources (zero errors)
+        run: npm run typecheck
+
+      - name: Fast smoke gate (domain, evidence, frontend, kernel, CLI)
+        run: npm run test:smoke
+
+      - name: Guardrail acceptance check
+        run: npm run guardrail:check
 
       - name: Execute approved Option A unit test suite
         run: >-

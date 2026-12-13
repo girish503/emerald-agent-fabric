@@ -1,0 +1,89 @@
+{
+  "traceId": "trace-01-stub-success-echo",
+  "runId": "run-fx-01",
+  "missionId": "mission-fx-01",
+  "formatVersion": "emerald-trace-v1",
+  "createdAt": "2026-11-26T10:00:00.000Z",
+  "tenantId": "default-tenant",
+  "status": "COMPLETED",
+  "model": null,
+  "spans": [
+    {
+      "spanId": "span-01-agent",
+      "parentSpanId": null,
+      "kind": "agent",
+      "name": "run:stub-echo",
+      "startedAt": "2026-11-26T10:00:00.000Z",
+      "endedAt": "2026-11-26T10:00:01.000Z",
+      "latencyMs": 1000,
+      "tokensIn": null,
+      "tokensOut": null,
+      "costUsd": null,
+      "status": "OK",
+      "provenance": null,
+      "argsSummary": {
+        "operation": "echo",
+        "message": "hello localhost"
+      },
+      "resultSummary": {
+        "echoed": "hello localhost"
+      }
+    },
+    {
+      "spanId": "span-01-tool",
+      "parentSpanId": "span-01-agent",
+      "kind": "tool",
+      "name": "echo",
+      "startedAt": "2026-11-26T10:00:00.000Z",
+      "endedAt": "2026-11-26T10:00:01.000Z",
+      "latencyMs": 12,
+      "tokensIn": null,
+      "tokensOut": null,
+      "costUsd": null,
+      "status": "OK",
+      "provenance": "trusted",
+      "argsSummary": {
+        "message": "hello localhost"
+      },
+      "resultSummary": {
+        "exitCode": 0,
+        "output": "hello localhost"
+      }
+    },
+    {
+      "spanId": "span-01-verify",
+      "parentSpanId": "span-01-agent",
+      "kind": "verification",
+      "name": "verify:exit-zero",
+      "startedAt": "2026-11-26T10:00:01.000Z",
+      "endedAt": "2026-11-26T10:00:01.000Z",
+      "latencyMs": 5,
+      "tokensIn": null,
+      "tokensOut": null,
+      "costUsd": null,
+      "status": "OK",
+      "provenance": null,
+      "argsSummary": {
+        "specId": "spec-echo"
+      },
+      "resultSummary": {
+        "verdict": "VERIFIED"
+      }
+    }
+  ],
+  "approvalEvents": [],
+  "verificationVerdicts": [
+    {
+      "verifierId": "sovereign-verifier",
+      "specId": "spec-echo",
+      "verdict": "VERIFIED",
+      "verifiedAt": "2026-11-26T10:00:01.000Z",
+      "proofHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "messageSummary": "Deterministic echo output verified.",
+      "evidenceIds": [
+        "evi-01"
+      ]
+    }
+  ],
+  "repairAttempts": []
+}

@@ -15,17 +15,17 @@ import { sha256Hex, canonicalJsonStringify } from "../../src/domain/canonical-ha
 import {
   GoalPriority,
   GoalPriorityClass,
-  PRIORITY_CLASS_WEIGHTS,
+  
   computePriorityScore,
   computeGoalPriorityHash,
   validateGoalPriority,
   detectDependencyCycle,
-  SECURITY_CONTROLS_PHASE96,
-  GOAL_PRIORITY_INVARIANTS,
+  
+  
 } from "../../src/domain/goal-priority.js";
 import {
-  PreemptionRequest,
-  PreemptionCheckpoint,
+  
+  
   computeResourcePressureBand,
   computePreemptionRequestHash,
   computePreemptionCheckpointHash,
@@ -33,7 +33,7 @@ import {
 } from "../../src/domain/goal-preemption.js";
 import {
   GoalPreemptionManager,
-  GoalDependencyDeclaration,
+  
 } from "../../src/application/goal-preemption-manager.js";
 import {
   PreemptedGoalResumer,

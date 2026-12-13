@@ -9,8 +9,16 @@ import { AgentStepController } from "../../src/application/agent-step-controller
 import { saveStepLoopCheckpoint } from "../../src/application/step-loop-checkpoint.js";
 import { PostPassVerificationLatch } from "../../src/application/post-pass-verification-latch.js";
 import { SettableClock } from "../../src/ports/clock.port.js";
-import { AgentBrainPort, AgentBrainRequest, AgentBrainResult } from "../../src/ports/agent-brain.port.js";
-import { ExecutionProvider, ExecutionRequest, ExecutionResult } from "../../src/ports/execution-provider.port.js";
+import {
+  AgentBrainPort,
+  AgentBrainRequest,
+  AgentBrainResult,
+} from "../../src/ports/agent-brain.port.js";
+import {
+  ExecutionProvider,
+  ExecutionRequest,
+  ExecutionResult,
+} from "../../src/ports/execution-provider.port.js";
 import { NodeFsWorkspaceAdapter } from "../../src/adapters/workspace/node-fs-workspace-adapter.js";
 import { createAndActivateContract } from "./test-helpers.js";
 import { computeCanonicalHash } from "../../src/domain/canonical-hash.js";
@@ -27,9 +35,13 @@ class NoopProvider implements ExecutionProvider {
   readonly name = "noop-execution-provider";
   readonly tenantModel = "NONE" as const;
   async execute<TInput = unknown, TOutput = unknown>(
-    _request: ExecutionRequest<TInput>
+    _request: ExecutionRequest<TInput>,
   ): Promise<ExecutionResult<TOutput>> {
-    return { status: "SUCCESS", output: { stdout: "ok", exitCode: 0 } as unknown as TOutput, durationMs: 1 };
+    return {
+      status: "SUCCESS",
+      output: { stdout: "ok", exitCode: 0 } as unknown as TOutput,
+      durationMs: 1,
+    };
   }
 }
 
@@ -59,7 +71,11 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
   const otherWorkerId = "worker-handoff-2";
   let leaseId: string;
 
-  const baseCheckpoint = (latch: PostPassVerificationLatch, version: number, fencing?: { workerId: string; leaseId: string }) =>
+  const baseCheckpoint = (
+    latch: PostPassVerificationLatch,
+    version: number,
+    fencing?: { workerId: string; leaseId: string },
+  ) =>
     saveStepLoopCheckpoint({
       coordinator,
       stateStore: store,
@@ -82,7 +98,9 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
     store = new SqliteStateStore({ location: path.join(tempDir, "state.db") });
     clock = new SettableClock("2026-11-04T12:00:00.000Z");
     coordinator = new RunCoordinator(store, clock);
-    const workspaceAdapter = new NodeFsWorkspaceAdapter({ workspaceRoot: tempDir });
+    const workspaceAdapter = new NodeFsWorkspaceAdapter({
+      workspaceRoot: tempDir,
+    });
 
     store.transaction((tx) => {
       tx.insertTask({
@@ -110,7 +128,12 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
       version: 1,
       policy: createExecutionPolicy({
         policyId: `policy-${taskId}`,
-        allowedCapabilities: ["workspace.file.read", "workspace.file.write", "workspace.code.search", "process.execute"],
+        allowedCapabilities: [
+          "workspace.file.read",
+          "workspace.file.write",
+          "workspace.code.search",
+          "process.execute",
+        ],
         isolationRequirement: "IN_PROCESS",
       }),
     });
@@ -141,36 +164,55 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
 
   describe("1. Fenced checkpoint writes", () => {
     it("persists a checkpoint for the current lease holder", () => {
-      const ckpt = baseCheckpoint(new PostPassVerificationLatch(), 1, { workerId, leaseId });
+      const ckpt = baseCheckpoint(new PostPassVerificationLatch(), 1, {
+        workerId,
+        leaseId,
+      });
       expect(ckpt.checkpointVersion).toBe(1);
-      expect(store.getLatestCheckpoint(runId)?.checkpointId).toBe(ckpt.checkpointId);
+      expect(store.getLatestCheckpoint(runId)?.checkpointId).toBe(
+        ckpt.checkpointId,
+      );
     });
 
     it("rejects a stale worker holding the wrong worker id and persists nothing", () => {
-      expect(() => baseCheckpoint(new PostPassVerificationLatch(), 1, { workerId: otherWorkerId, leaseId })).toThrow(
-        LeaseLostError
-      );
+      expect(() =>
+        baseCheckpoint(new PostPassVerificationLatch(), 1, {
+          workerId: otherWorkerId,
+          leaseId,
+        }),
+      ).toThrow(LeaseLostError);
       expect(store.getLatestCheckpoint(runId)).toBeNull();
     });
 
     it("rejects a stale lease id and persists nothing", () => {
-      expect(() => baseCheckpoint(new PostPassVerificationLatch(), 1, { workerId, leaseId: "lease-stale" })).toThrow(
-        LeaseLostError
-      );
+      expect(() =>
+        baseCheckpoint(new PostPassVerificationLatch(), 1, {
+          workerId,
+          leaseId: "lease-stale",
+        }),
+      ).toThrow(LeaseLostError);
       expect(store.getLatestCheckpoint(runId)).toBeNull();
     });
 
     it("rejects the previous holder after the lease has expired (lease expiry is not silently tolerated)", () => {
       clock.set("2026-11-04T12:05:00.000Z"); // 60s lease long expired
-      expect(() => baseCheckpoint(new PostPassVerificationLatch(), 1, { workerId, leaseId })).toThrow(LeaseExpiredError);
+      expect(() =>
+        baseCheckpoint(new PostPassVerificationLatch(), 1, {
+          workerId,
+          leaseId,
+        }),
+      ).toThrow(LeaseExpiredError);
       expect(store.getLatestCheckpoint(runId)).toBeNull();
     });
 
     it("keeps monotonic versioning: a duplicate version from the live holder is a conflict, not an overwrite", () => {
       baseCheckpoint(new PostPassVerificationLatch(), 1, { workerId, leaseId });
-      expect(() => baseCheckpoint(new PostPassVerificationLatch(), 1, { workerId, leaseId })).toThrow(
-        CheckpointVersionConflictError
-      );
+      expect(() =>
+        baseCheckpoint(new PostPassVerificationLatch(), 1, {
+          workerId,
+          leaseId,
+        }),
+      ).toThrow(CheckpointVersionConflictError);
       expect(store.getCheckpoints(runId)).toHaveLength(1);
     });
 
@@ -208,10 +250,18 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
         clock,
       });
 
-      const result = await controller.runStepLoop({ runId, workerId, leaseId, budget: { maxSteps: 10 } });
+      const result = await controller.runStepLoop({
+        runId,
+        workerId,
+        leaseId,
+        workspace: { workspaceId: "ws-lease-checkpoint", hostPath: tempDir },
+        budget: { maxSteps: 10 },
+      });
 
       expect(result.terminalReason).toBe("LEASE_LOST");
-      expect(result.terminalMessage ?? "").toContain("Worker authority lost during checkpoint persistence");
+      expect(result.terminalMessage ?? "").toContain(
+        "Worker authority lost during checkpoint persistence",
+      );
       // The stale worker persisted no checkpoint after losing authority.
       expect(store.getLatestCheckpoint(runId)).toBeNull();
       // And did not advance to a further step.
@@ -230,7 +280,13 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
           agentBrain: new ScriptedBrain(),
           clock,
         });
-        return controller.runStepLoop({ runId, workerId, leaseId, restoreFromCheckpoint: true, budget: { maxSteps: 10 } });
+        return controller.runStepLoop({
+          runId,
+          workerId,
+          leaseId,
+          restoreFromCheckpoint: true,
+          budget: { maxSteps: 10 },
+        });
       };
 
       const first = await run();
@@ -254,9 +310,16 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
         agentBrain: brain,
         clock,
       });
-      const result = await controller.runStepLoop({ runId, workerId, leaseId, restoreFromCheckpoint: true });
+      const result = await controller.runStepLoop({
+        runId,
+        workerId,
+        leaseId,
+        restoreFromCheckpoint: true,
+      });
       expect(result.terminalReason).toBe("POLICY_DENIED");
-      expect(result.terminalMessage ?? "").toContain("Checkpoint restoration rejected");
+      expect(result.terminalMessage ?? "").toContain(
+        "Checkpoint restoration rejected",
+      );
     });
 
     it("fails closed on an UNKNOWN attempt left by a prior worker (handoff cannot assume quiescence)", async () => {
@@ -271,7 +334,8 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
             sequenceNumber: 1,
             toolName: "write_file",
             inputPayload: { path: "x.txt", content: "x" },
-            inputHash: computeCanonicalHash({ path: "x.txt", content: "x" }).contentHash,
+            inputHash: computeCanonicalHash({ path: "x.txt", content: "x" })
+              .contentHash,
             completedAt: null,
             idempotency: "NON_IDEMPOTENT",
             contractBinding: binding,
@@ -292,7 +356,7 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
             schemaVersion: 1,
             producer: "test",
             payload: {},
-          } as any
+          } as any,
         );
       });
 
@@ -304,7 +368,12 @@ describe("Milestone 2.16-D — Worker handoff: lease-fenced checkpoint persisten
         agentBrain: brain,
         clock,
       });
-      const result = await controller.runStepLoop({ runId, workerId, leaseId, restoreFromCheckpoint: true });
+      const result = await controller.runStepLoop({
+        runId,
+        workerId,
+        leaseId,
+        restoreFromCheckpoint: true,
+      });
       expect(result.terminalReason).toBe("POLICY_DENIED");
     });
   });

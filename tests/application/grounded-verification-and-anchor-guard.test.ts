@@ -18,7 +18,41 @@ import { AgentBrainPort, AgentBrainRequest, AgentBrainResult } from "../../src/p
 import { ExecutionProvider, ExecutionRequest, ExecutionResult } from "../../src/ports/execution-provider.port.js";
 import { ActionProposal } from "../../src/domain/action-proposal.js";
 import { createExecutionPolicy } from "../../src/domain/policy.js";
+import { DEFAULT_CONTEXT_BUDGET } from "../../src/domain/context.js";
 import { createAndActivateContract } from "./test-helpers.js";
+import {
+  createVerificationSpec,
+  type CleanRoomVerificationSpec,
+} from "../../src/domain/verification.js";
+
+function createCleanRoomDualGateSpec(specId: string, targetRelPath: string) {
+  const cleanSpec: CleanRoomVerificationSpec = {
+    specId,
+    baselineCommitSha: "0".repeat(40),
+    failToPass: {
+      testCommand: ["node", "test/f2p.test.js"],
+      expectedBaselineExitCode: 1,
+      expectedPatchedExitCode: 0,
+      minTestCount: 1,
+      suiteRanRegex: "PASS: F2P passed",
+    },
+    passToPass: {
+      testCommand: ["node", "test/p2p.test.js"],
+      expectedBaselineExitCode: 0,
+      expectedPatchedExitCode: 0,
+      minTestCount: 1,
+      suiteRanRegex: "PASS: P2P passed",
+    },
+    allowedPathPatterns: [targetRelPath],
+    timeoutMs: 30000,
+  };
+
+  return createVerificationSpec({
+    specId,
+    ruleKind: "CLEAN_ROOM_DUAL_GATE",
+    expectedValue: cleanSpec,
+  });
+}
 
 describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () => {
   let tempDir: string;
@@ -177,6 +211,14 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           runId: activeRun.runId,
           taskId: task.taskId,
           createdAt: clock.nowIso(),
+          policyVersion: "test-policy",
+
+          budget: DEFAULT_CONTEXT_BUDGET,
+
+          omittedObservationsCount: 0,
+
+          omittedObservationsSummary: [],
+
           observations: [],
           totalEstimatedTokens: 0,
           totalBytes: 0,
@@ -189,6 +231,10 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
       });
 
       expect(result.valid).toBe(false);
+      if (result.valid) {
+        throw new Error("Expected proposal validation to fail");
+      }
+
       expect(result.reason).toBe("REPEATED_FAILED_ANCHOR_DISALLOWED");
       expect(result.message).toContain("has already failed in 'src/target.ts'");
 
@@ -215,7 +261,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
       public stderr = "Test failed at test.ts:12";
 
       async execute<TInput = unknown, TOutput = unknown>(
-        request: ExecutionRequest<TInput>
+        _request: ExecutionRequest<TInput>
       ): Promise<ExecutionResult<TOutput>> {
         this.execCount++;
         return {
@@ -235,7 +281,6 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
       const workerRuntime = new WorkerRuntime({
         workerId,
         coordinator,
-        stateStore: store,
         workspacePort: workspaceAdapter,
         executionProvider: mockExec,
         clock,
@@ -256,7 +301,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
         inputPayload: {},
       });
 
-      const contract = createAndActivateContract(store, task.taskId, {
+      createAndActivateContract(store, task.taskId, {
         policy: createExecutionPolicy({
           policyId: `policy-${task.taskId}`,
           governedBenchmarkRepairMode: true,
@@ -270,22 +315,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           ],
         }),
         verificationSpecs: [
-          {
-            specId: "clean-room-gate",
-            ruleKind: "CLEAN_ROOM_DUAL_GATE",
-            expectedValue: {
-              specId: "clean-room-gate",
-              failToPass: {
-                testCommand: ["npm", "test"],
-                expectedPatchedExitCode: 0,
-              },
-              passToPass: {
-                testCommand: ["npm", "test", "regression"],
-                expectedPatchedExitCode: 0,
-              },
-              timeoutMs: 5000,
-            },
-          },
+          createCleanRoomDualGateSpec(`cleanroom-${task.taskId}`, targetRelPath),
         ],
       });
 
@@ -310,6 +340,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           stepNum++;
           if (stepNum === 1) {
             return {
+              finishReason: "ACTION_PROPOSED",
               proposal: {
                 proposalId: "p1",
                 toolName: "write_file",
@@ -324,7 +355,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           } else {
             capturedObservation = req.contextSnapshot.observations.find((o) => o.category === "VERIFICATION");
             return {
-              isGoalReached: true,
+              finishReason: "GOAL_REACHED",
             };
           }
         },
@@ -351,7 +382,6 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           hostPath: tempDir,
         },
       });
-
       expect(capturedObservation).toBeDefined();
       expect(capturedObservation.content.classification).toBe("FAIL");
       expect(capturedObservation.content.currentSourceContext).toBeDefined();
@@ -364,7 +394,6 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
       const workerRuntime = new WorkerRuntime({
         workerId,
         coordinator,
-        stateStore: store,
         workspacePort: workspaceAdapter,
         executionProvider: mockExec,
         clock,
@@ -383,7 +412,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
         inputPayload: {},
       });
 
-      const contract = createAndActivateContract(store, task.taskId, {
+      createAndActivateContract(store, task.taskId, {
         policy: createExecutionPolicy({
           policyId: `policy-${task.taskId}`,
           governedBenchmarkRepairMode: true,
@@ -397,22 +426,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           ],
         }),
         verificationSpecs: [
-          {
-            specId: "clean-room-gate",
-            ruleKind: "CLEAN_ROOM_DUAL_GATE",
-            expectedValue: {
-              specId: "clean-room-gate",
-              failToPass: {
-                testCommand: ["npm", "test"],
-                expectedPatchedExitCode: 0,
-              },
-              passToPass: {
-                testCommand: ["npm", "test", "regression"],
-                expectedPatchedExitCode: 0,
-              },
-              timeoutMs: 5000,
-            },
-          },
+          createCleanRoomDualGateSpec(`cleanroom-${task.taskId}`, targetRelPath),
         ],
       });
 
@@ -437,6 +451,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           stepNum++;
           if (stepNum === 1) {
             return {
+              finishReason: "ACTION_PROPOSED",
               proposal: {
                 proposalId: "p1",
                 toolName: "write_file",
@@ -451,7 +466,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           } else {
             capturedObservation = req.contextSnapshot.observations.find((o) => o.category === "VERIFICATION");
             return {
-              isGoalReached: true,
+              finishReason: "GOAL_REACHED",
             };
           }
         },
@@ -497,7 +512,6 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
       const workerRuntime = new WorkerRuntime({
         workerId,
         coordinator,
-        stateStore: store,
         workspacePort: workspaceAdapter,
         clock,
       });
@@ -508,7 +522,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
         inputPayload: {},
       });
 
-      const contract = createAndActivateContract(store, task.taskId, {
+      createAndActivateContract(store, task.taskId, {
         policy: createExecutionPolicy({
           policyId: `policy-${task.taskId}`,
           governedBenchmarkRepairMode: true,
@@ -519,9 +533,17 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
             "workspace.file.write",
             "workspace.code.search",
             "process.execute",
+            "read_file",
+            "write_file",
+            "edit_file",
+            "run_command",
+            "search_code",
             "system.inspect",
           ],
         }),
+        verificationSpecs: [
+          createCleanRoomDualGateSpec(`cleanroom-${task.taskId}`, targetRelPath),
+        ],
       });
 
       const { run } = coordinator.createRun({ taskId: task.taskId });
@@ -552,6 +574,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           if (stepNum === 1) {
             // Propose edit_file with non-existent anchor (fails execution)
             return {
+              finishReason: "ACTION_PROPOSED",
               proposal: {
                 proposalId: "p1",
                 toolName: "edit_file",
@@ -567,6 +590,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           } else if (stepNum === 2) {
             // Propose exact same anchor again -> should be rejected by ProposalValidator pre-execution
             return {
+              finishReason: "ACTION_PROPOSED",
               proposal: {
                 proposalId: "p2",
                 toolName: "edit_file",
@@ -582,6 +606,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           } else if (stepNum === 3) {
             // Propose search_code for the failed anchor -> should trigger Option D advisory
             return {
+              finishReason: "ACTION_PROPOSED",
               proposal: {
                 proposalId: "p3",
                 toolName: "search_code",
@@ -596,6 +621,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
           } else if (stepNum === 4) {
             // Re-read the file -> should clear failed-anchor tracker for targetRelPath
             return {
+              finishReason: "ACTION_PROPOSED",
               proposal: {
                 proposalId: "p4",
                 toolName: "read_file",
@@ -608,7 +634,7 @@ describe("Phase 48D: Grounded Verification Context and Failed-Anchor Guard", () 
             };
           } else {
             return {
-              isGoalReached: true,
+              finishReason: "GOAL_REACHED",
             };
           }
         },

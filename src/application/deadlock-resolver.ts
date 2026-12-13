@@ -49,11 +49,20 @@ export class DeadlockResolver {
     targetEdgeId?: string;
     rationale: string;
   } {
+    const firstNodeId = witness.nodeIds[0];
+    if (firstNodeId === undefined) {
+      return {
+        strategy: "HUMAN_REVIEW_REQUIRED",
+        targetNodeId: "",
+        rationale: "Cycle witness has no node ids; fail-closed human review required",
+      };
+    }
+
     // 1. If not a true deadlock (e.g. transient contention), do not intervene
     if (witness.classification === "TRANSIENT_CONTENTION") {
       return {
         strategy: "NO_INTERVENTION",
-        targetNodeId: witness.nodeIds[0],
+        targetNodeId: firstNodeId,
         rationale: "Transient contention is resolving asynchronously; no intervention required",
       };
     }
@@ -62,7 +71,7 @@ export class DeadlockResolver {
     if (witness.classification === "UNKNOWN") {
       return {
         strategy: "HUMAN_REVIEW_REQUIRED",
-        targetNodeId: witness.nodeIds[0],
+        targetNodeId: firstNodeId,
         rationale: "Cycle classification is UNKNOWN; fail-closed quarantine required (D4, N646)",
       };
     }
@@ -71,7 +80,7 @@ export class DeadlockResolver {
     if (witness.classification === "PRIORITY_INVERSION") {
       return {
         strategy: "PRIORITY_INHERITANCE",
-        targetNodeId: witness.nodeIds[0],
+        targetNodeId: firstNodeId,
         rationale: "Priority inversion detected; apply non-authoritative priority inheritance boost",
       };
     }
@@ -80,7 +89,7 @@ export class DeadlockResolver {
     if (witness.classification === "RECOVERABLE_LEASE_FAILURE" || witness.classification === "STALE_DEPENDENCY") {
       return {
         strategy: "LEASE_RECOVERY",
-        targetNodeId: witness.nodeIds[0],
+        targetNodeId: firstNodeId,
         rationale: "Stale dependency or expired lease detected; trigger bounded lease fencing recovery (D12)",
       };
     }
@@ -114,7 +123,7 @@ export class DeadlockResolver {
     if (witness.classification === "RESOURCE_EXHAUSTION") {
       return {
         strategy: "RESOURCE_REORDERING",
-        targetNodeId: witness.nodeIds[0],
+        targetNodeId: firstNodeId,
         rationale: "Resource exhaustion cycle broken via deterministic acquisition reordering",
       };
     }
@@ -124,7 +133,7 @@ export class DeadlockResolver {
     if (hasRoleNodes) {
       return {
         strategy: "WORKLOAD_HANDOFF",
-        targetNodeId: witness.nodeIds[1] || witness.nodeIds[0],
+        targetNodeId: witness.nodeIds[1] ?? firstNodeId,
         rationale: "Advisory role handoff breaks execution deadlock without contract mutation (D15)",
       };
     }
@@ -132,7 +141,7 @@ export class DeadlockResolver {
     // 9. Standard TRUE_DEADLOCK -> GOVERNED_PREEMPTION with durable checkpoint
     return {
       strategy: "GOVERNED_PREEMPTION",
-      targetNodeId: witness.nodeIds[witness.nodeIds.length - 1], // Suspend lowest or tail participant
+      targetNodeId: witness.nodeIds[witness.nodeIds.length - 1] ?? firstNodeId, // Suspend lowest or tail participant
       rationale: "Governed pre-emption with durable working-tree checkpoint breaks cyclic wait (D14, P6)",
     };
   }
@@ -189,8 +198,11 @@ export class DeadlockResolver {
         case "WORKLOAD_HANDOFF":
           // Break the closing edge in the graph representation
           if (witness.edgeIds.length > 0) {
-            brokenEdgeId = witness.edgeIds[witness.edgeIds.length - 1];
-            this.detector.removeEdge(brokenEdgeId);
+            const lastEdgeId = witness.edgeIds[witness.edgeIds.length - 1];
+            if (lastEdgeId !== undefined) {
+              brokenEdgeId = lastEdgeId;
+              this.detector.removeEdge(lastEdgeId);
+            }
           }
           break;
 
@@ -199,8 +211,11 @@ export class DeadlockResolver {
         case "LEASE_RECOVERY":
           // Break the inbound edge to target node
           if (witness.edgeIds.length > 0) {
-            brokenEdgeId = witness.edgeIds[0];
-            this.detector.removeEdge(brokenEdgeId);
+            const firstEdgeId = witness.edgeIds[0];
+            if (firstEdgeId !== undefined) {
+              brokenEdgeId = firstEdgeId;
+              this.detector.removeEdge(firstEdgeId);
+            }
           }
           break;
 

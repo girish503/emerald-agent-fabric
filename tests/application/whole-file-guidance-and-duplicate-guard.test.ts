@@ -38,7 +38,7 @@ import {
 import { ProposalValidator } from "../../src/application/proposal-validator.js";
 import {
   EDIT_FILE_TOOL,
-  INITIAL_TOOL_DEFINITIONS,
+  
   StaticToolRegistry,
   defaultGovernedToolRegistry,
 } from "../../src/domain/tool.js";
@@ -47,8 +47,8 @@ import {
   createMissionContract,
   createResourceLimits,
   createVerificationSpec,
-  MissionContract,
-  PolicyEvaluator,
+  
+  
 } from "../../src/domain/index.js";
 import { SqliteStateStore } from "../../src/adapters/persistence/sqlite-state-store.js";
 import { NodeFsWorkspaceAdapter } from "../../src/adapters/workspace/node-fs-workspace-adapter.js";
@@ -56,10 +56,15 @@ import { RunCoordinator } from "../../src/application/run-coordinator.js";
 import { WorkerRuntime } from "../../src/application/worker-runtime.js";
 import { SystemClock } from "../../src/ports/clock.port.js";
 import { AgentBrainPort, AgentBrainRequest, AgentBrainResult } from "../../src/ports/agent-brain.port.js";
-import { ActionProposal } from "../../src/domain/action-proposal.js";
 import { ContextSnapshot, DEFAULT_CONTEXT_BUDGET } from "../../src/domain/context.js";
 import { RunSnapshot } from "../../src/domain/invariants.js";
 import { createAndActivateContract } from "./test-helpers.js";
+
+function at<T>(items: readonly T[], index: number): T {
+  const value = items[index];
+  if (value === undefined) throw new Error(`Missing item at index ${index}`);
+  return value;
+}
 
 describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard", () => {
   let tempDir: string;
@@ -188,7 +193,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
         version: 1,
         status: "ACTIVE",
         policy: createExecutionPolicy({
-          allowedTools: ["edit_file"],
           isolationRequirement: "IN_PROCESS",
           governedBenchmarkRepairMode: true,
           allowWholeFileReplacement: false,
@@ -212,15 +216,18 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
         snapshotId: "snap-1",
         contextHash: "a".repeat(64),
         taskId: "task-48g-1",
+        runId: "run-48g-1",
         createdAt: new Date().toISOString(),
         observations: [],
         totalBytes: 100,
         totalEstimatedTokens: 25,
+        policyVersion: "test-policy",
         omittedObservationsCount: 0,
         budget: DEFAULT_CONTEXT_BUDGET,
+        omittedObservationsSummary: [],
       };
 
-      const run: RunSnapshot = {
+      const run = {
         runId: "run-48g-1",
         taskId: "task-48g-1",
         status: "RUNNING",
@@ -230,12 +237,11 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         contractBinding: {
-          contractId: contract.id,
-          version: contract.version,
+          contractId: contract.spec.contractId,
+          version: contract.spec.version,
           contentHash: contract.contentHash,
-          boundAt: new Date().toISOString(),
         },
-      };
+      } as unknown as RunSnapshot;
 
       const result = validator.validate(
         {
@@ -441,7 +447,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
         version: 1,
         status: "ACTIVE",
         policy: createExecutionPolicy({
-          allowedTools: ["edit_file"],
           isolationRequirement: "IN_PROCESS",
           allowedCapabilities: ["workspace.file.read", "workspace.file.write"],
         }),
@@ -463,15 +468,18 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
         snapshotId: "snap-1",
         contextHash: "b".repeat(64),
         taskId: "task-48g-dup",
+        runId: "run-dup-1",
         createdAt: new Date().toISOString(),
         observations: [],
         totalBytes: 100,
         totalEstimatedTokens: 25,
+        policyVersion: "test-policy",
         omittedObservationsCount: 0,
         budget: DEFAULT_CONTEXT_BUDGET,
+        omittedObservationsSummary: [],
       };
 
-      const run: RunSnapshot = {
+      const run = {
         runId: "run-dup-1",
         taskId: "task-48g-dup",
         status: "RUNNING",
@@ -481,12 +489,11 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         contractBinding: {
-          contractId: contract.id,
-          version: contract.version,
+          contractId: contract.spec.contractId,
+          version: contract.spec.version,
           contentHash: contract.contentHash,
-          boundAt: new Date().toISOString(),
         },
-      };
+      } as unknown as RunSnapshot;
 
       const result = validator.validate(
         {
@@ -575,7 +582,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
           title: "Phase 48G Test Task",
           description: "Repair code",
           inputPayload: {},
-          status: "READY",
           createdAt: clock.nowIso(),
           updatedAt: clock.nowIso(),
         });
@@ -583,7 +589,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
 
       createAndActivateContract(store, taskId, {
         policy: createExecutionPolicy({
-          allowedTools: ["read_file", "write_file", "edit_file"],
           isolationRequirement: "IN_PROCESS",
           governedBenchmarkRepairMode: true,
           allowWholeFileReplacement: false,
@@ -620,7 +625,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
                 inputPayload: { path: "sample.js", offsetLine: 1, limitLines: 50 },
               },
               finishReason: "ACTION_PROPOSED",
-              telemetry: { durationMs: 10 },
             };
           }
           if (turn === 2) {
@@ -632,7 +636,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
                 inputPayload: { path: "sample.js", content: initialFileContent },
               },
               finishReason: "ACTION_PROPOSED",
-              telemetry: { durationMs: 10 },
             };
           }
           if (turn === 3) {
@@ -649,7 +652,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
                 },
               },
               finishReason: "ACTION_PROPOSED",
-              telemetry: { durationMs: 10 },
             };
           }
           // Step 4: identical retry of the rejected no-op proposal
@@ -665,14 +667,12 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
               },
             },
             finishReason: "ACTION_PROPOSED",
-            telemetry: { durationMs: 10 },
           };
         },
       };
 
       const workerRuntime = new WorkerRuntime({
         workerId,
-        stateStore: store,
         clock,
         coordinator,
         toolRegistry: defaultGovernedToolRegistry,
@@ -710,18 +710,18 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
       expect(transcript.length).toBe(4);
 
       // Step 2 was rejected as DISALLOWED_FILE_OVERWRITE
-      expect(transcript[1].proposalValid).toBe(false);
-      expect(transcript[1].proposalRejectionReason).toBe("DISALLOWED_FILE_OVERWRITE");
+      expect(at(transcript, 1).proposalValid).toBe(false);
+      expect(at(transcript, 1).proposalRejectionReason).toBe("DISALLOWED_FILE_OVERWRITE");
 
       // Step 3 was rejected as NOOP_EDIT_DISALLOWED with oversized guidance
-      expect(transcript[2].proposalValid).toBe(false);
-      expect(transcript[2].proposalRejectionReason).toBe("NOOP_EDIT_DISALLOWED");
-      expect(transcript[2].proposalRejectionMessage).toContain("Entire file or oversized");
+      expect(at(transcript, 2).proposalValid).toBe(false);
+      expect(at(transcript, 2).proposalRejectionReason).toBe("NOOP_EDIT_DISALLOWED");
+      expect(at(transcript, 2).proposalRejectionMessage).toContain("Entire file or oversized");
 
       // Step 4 was caught as DUPLICATE_PROPOSAL_DISALLOWED by the duplicate guard!
-      expect(transcript[3].proposalValid).toBe(false);
-      expect(transcript[3].proposalRejectionReason).toBe("DUPLICATE_PROPOSAL_DISALLOWED");
-      expect(transcript[3].proposalRejectionMessage).toContain("already rejected");
+      expect(at(transcript, 3).proposalValid).toBe(false);
+      expect(at(transcript, 3).proposalRejectionReason).toBe("DUPLICATE_PROPOSAL_DISALLOWED");
+      expect(at(transcript, 3).proposalRejectionMessage).toContain("already rejected");
 
       // Target file remains byte-for-byte identical to baseline
       const finalContent = await fs.readFile(testFile, "utf8");
@@ -737,7 +737,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
           title: "Recovery Task",
           description: "Test recovery",
           inputPayload: {},
-          status: "READY",
           createdAt: clock.nowIso(),
           updatedAt: clock.nowIso(),
         });
@@ -745,7 +744,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
 
       createAndActivateContract(store, taskId, {
         policy: createExecutionPolicy({
-          allowedTools: ["read_file", "edit_file"],
           isolationRequirement: "IN_PROCESS",
           governedBenchmarkRepairMode: true,
           allowedCapabilities: [
@@ -781,7 +779,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
                 },
               },
               finishReason: "ACTION_PROPOSED",
-              telemetry: { durationMs: 10 },
             };
           }
           if (turn === 2) {
@@ -798,7 +795,6 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
                 },
               },
               finishReason: "ACTION_PROPOSED",
-              telemetry: { durationMs: 10 },
             };
           }
           // Final turn: goal reached
@@ -808,14 +804,12 @@ describe("Phase 48G: Targeted Whole-File Guidance and Duplicate-Proposal Guard",
               contextSnapshotHash: hash,
             },
             finishReason: "GOAL_REACHED",
-            telemetry: { durationMs: 10 },
           };
         },
       };
 
       const workerRuntime = new WorkerRuntime({
         workerId,
-        stateStore: store,
         clock,
         coordinator,
         toolRegistry: defaultGovernedToolRegistry,

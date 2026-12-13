@@ -24,6 +24,31 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { execFileSync } from "node:child_process";
 
+let cachedGitExecutable: string | undefined;
+function getGitExecutable(): string {
+  if (cachedGitExecutable) return cachedGitExecutable;
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:/Program Files/Git/bin/git.exe",
+          "C:/Program Files/Git/cmd/git.exe",
+          "git.exe",
+          "git",
+        ]
+      : ["git"];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore" });
+      cachedGitExecutable = candidate;
+      return candidate;
+    } catch {
+      // Fall through to the next candidate; PATH can expose a blocked git shim.
+    }
+  }
+  throw new Error("No usable git executable found");
+}
+const gitExecutable = getGitExecutable();
+
 import { BenchmarkManifestLoader } from "../../src/production/benchmark/benchmark-manifest.js";
 import { CalibrationManifestLoader } from "../../src/production/benchmark/calibration-manifest.js";
 import { FailureAttributionClassifier } from "../../src/production/benchmark/failure-attribution.js";
@@ -48,19 +73,33 @@ describe("Production V1.5: Controlled Repair Capability Calibration", () => {
     const task1 = calibManifest.tasks[0]!;
     expect(task1.taskId).toBe("calib-001");
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "calib-fixture-test-"));
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "calib-fixture-test-"),
+    );
     try {
-      execFileSync("git", ["init"], { cwd: tmpDir, stdio: "ignore" });
-      fs.writeFileSync(path.join(tmpDir, task1.sourceFile), task1.initialCode, "utf8");
-      fs.writeFileSync(path.join(tmpDir, task1.testFile), task1.testCode, "utf8");
+      execFileSync(gitExecutable, ["init"], { cwd: tmpDir, stdio: "ignore" });
+      fs.writeFileSync(
+        path.join(tmpDir, task1.sourceFile),
+        task1.initialCode,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, task1.testFile),
+        task1.testCode,
+        "utf8",
+      );
 
       // Verify the baseline fixture fails as expected (bug reproduces)
       let failed = false;
       try {
-        execFileSync(task1.testCommand.cmd, task1.testCommand.args as string[], {
-          cwd: tmpDir,
-          stdio: "pipe",
-        });
+        execFileSync(
+          task1.testCommand.cmd,
+          task1.testCommand.args as string[],
+          {
+            cwd: tmpDir,
+            stdio: "pipe",
+          },
+        );
       } catch {
         failed = true;
       }
@@ -191,8 +230,9 @@ describe("Production V1.5: Controlled Repair Capability Calibration", () => {
       patchApplied: true,
       testExecutionFailed: false,
       testAssertionFailed: false, // targeted tests passed in sandbox
-      verified: false,           // sovereign clean-room verification failed
-      verificationFailureReason: "Sovereign verifier detected uncommitted regression",
+      verified: false, // sovereign clean-room verification failed
+      verificationFailureReason:
+        "Sovereign verifier detected uncommitted regression",
     });
 
     expect(verifFail.primaryStage).toBe("STAGE_8_SOVEREIGN_VERIFICATION");
@@ -308,24 +348,48 @@ describe("Production V1.5: Controlled Repair Capability Calibration", () => {
   it("13. should verify baseline git hash integrity check protects unstaged user changes", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "user-mod-check-"));
     try {
-      execFileSync("git", ["init"], { cwd: tmpDir, stdio: "ignore" });
-      execFileSync("git", ["config", "user.name", "Tester"], { cwd: tmpDir, stdio: "ignore" });
-      execFileSync("git", ["config", "user.email", "test@test.local"], { cwd: tmpDir, stdio: "ignore" });
+      execFileSync(gitExecutable, ["init"], { cwd: tmpDir, stdio: "ignore" });
+      execFileSync(gitExecutable, ["config", "user.name", "Tester"], {
+        cwd: tmpDir,
+        stdio: "ignore",
+      });
+      execFileSync(gitExecutable, ["config", "user.email", "test@test.local"], {
+        cwd: tmpDir,
+        stdio: "ignore",
+      });
 
       fs.writeFileSync(path.join(tmpDir, "file.txt"), "committed", "utf8");
-      execFileSync("git", ["add", "."], { cwd: tmpDir, stdio: "ignore" });
-      execFileSync("git", ["commit", "-m", "initial"], { cwd: tmpDir, stdio: "ignore" });
+      execFileSync(gitExecutable, ["add", "."], {
+        cwd: tmpDir,
+        stdio: "ignore",
+      });
+      execFileSync(gitExecutable, ["commit", "-m", "initial"], {
+        cwd: tmpDir,
+        stdio: "ignore",
+      });
 
-      const initialHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tmpDir, encoding: "utf8" }).trim();
+      const initialHead = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      }).trim();
 
       // Simulate unstaged user modification
-      fs.writeFileSync(path.join(tmpDir, "unrelated-user-work.txt"), "do not touch", "utf8");
+      fs.writeFileSync(
+        path.join(tmpDir, "unrelated-user-work.txt"),
+        "do not touch",
+        "utf8",
+      );
 
-      const currentHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tmpDir, encoding: "utf8" }).trim();
+      const currentHead = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+        cwd: tmpDir,
+        encoding: "utf8",
+      }).trim();
       // HEAD must be unaltered
       expect(currentHead).toBe(initialHead);
       // User modification must exist intact
-      expect(fs.readFileSync(path.join(tmpDir, "unrelated-user-work.txt"), "utf8")).toBe("do not touch");
+      expect(
+        fs.readFileSync(path.join(tmpDir, "unrelated-user-work.txt"), "utf8"),
+      ).toBe("do not touch");
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -373,11 +437,19 @@ describe("Production V1.5: Controlled Repair Capability Calibration", () => {
     fenceEnforcer.registerFence(testFence);
 
     // Allowed capability check
-    const allowedCheck = fenceEnforcer.evaluateCapability(testFence.fenceId, testFence.subjectId, "READ_WORKSPACE");
+    const allowedCheck = fenceEnforcer.evaluateCapability(
+      testFence.fenceId,
+      testFence.subjectId,
+      "READ_WORKSPACE",
+    );
     expect(allowedCheck.granted).toBe(true);
 
     // Forbidden capability check
-    const forbiddenCheck = fenceEnforcer.evaluateCapability(testFence.fenceId, testFence.subjectId, "WRITE_REPOSITORY");
+    const forbiddenCheck = fenceEnforcer.evaluateCapability(
+      testFence.fenceId,
+      testFence.subjectId,
+      "WRITE_REPOSITORY",
+    );
     expect(forbiddenCheck.granted).toBe(false);
   });
 });

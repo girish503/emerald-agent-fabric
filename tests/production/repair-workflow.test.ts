@@ -43,6 +43,31 @@ import {
 import { ProductionReplayEngine } from "../../src/evidence/production-replay-engine.js";
 import { ModelAdapter } from "../../src/runtime/production-runtime-engine.js";
 
+let cachedGitExecutable: string | undefined;
+function getGitExecutable(): string {
+  if (cachedGitExecutable) return cachedGitExecutable;
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:/Program Files/Git/bin/git.exe",
+          "C:/Program Files/Git/cmd/git.exe",
+          "git.exe",
+          "git",
+        ]
+      : ["git"];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore" });
+      cachedGitExecutable = candidate;
+      return candidate;
+    } catch {
+      // Fall through to the next candidate; PATH can expose a blocked git shim.
+    }
+  }
+  throw new Error("No usable git executable found");
+}
+const gitExecutable = getGitExecutable();
+
 describe("Emerald Production V1.3: Bounded Repair Orchestration", () => {
   let tmpDir: string;
   let missionControl: MissionControl;
@@ -61,9 +86,16 @@ describe("Emerald Production V1.3: Bounded Repair Orchestration", () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-repair-test-"));
 
     // Initialize clean git repository in tmpDir
-    execFileSync("git", ["init"], { cwd: tmpDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.name", "TestRunner"], { cwd: tmpDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "test@emerald.fabric"], { cwd: tmpDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["init"], { cwd: tmpDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["config", "user.name", "TestRunner"], {
+      cwd: tmpDir,
+      stdio: "ignore",
+    });
+    execFileSync(
+      gitExecutable,
+      ["config", "user.email", "test@emerald.fabric"],
+      { cwd: tmpDir, stdio: "ignore" },
+    );
 
     // Initial bugged calculator source
     fs.writeFileSync(
@@ -89,8 +121,12 @@ console.log("ALL_TESTS_PASSED");
     );
 
     // Initial commit to establish clean git baseline
-    execFileSync("git", ["add", "."], { cwd: tmpDir, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "Initial commit with defect"], { cwd: tmpDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["add", "."], { cwd: tmpDir, stdio: "ignore" });
+    execFileSync(
+      gitExecutable,
+      ["commit", "-m", "Initial commit with defect"],
+      { cwd: tmpDir, stdio: "ignore" },
+    );
 
     const prodConfig = createProductionConfig({
       workspaceRoot: tmpDir,
@@ -152,10 +188,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      expectedFiles: ["calculator.js"],
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        expectedFiles: ["calculator.js"],
+      },
+    );
 
     expect(outcome.session.classification).toBe("SOVEREIGN_VERIFIED_SUCCESS");
     expect(outcome.session.sovereignVerified).toBe(true);
@@ -201,10 +241,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      expectedFiles: ["calculator.js"],
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        expectedFiles: ["calculator.js"],
+      },
+    );
 
     expect(outcome.session.classification).toBe("SOVEREIGN_VERIFIED_SUCCESS");
     expect(proposalCount).toBe(2);
@@ -245,12 +289,18 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     expect(outcome.session.sovereignVerified).toBe(true);
-    expect(outcome.diagnosticMetrics?.diagnosticFailureCount).toBeGreaterThan(0);
+    expect(outcome.diagnosticMetrics?.diagnosticFailureCount).toBeGreaterThan(
+      0,
+    );
     expect(outcome.diagnosticMetrics?.diagnosticRecoveryCount).toBe(1);
   });
 
@@ -291,9 +341,13 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     expect(receivedTestFeedback).toBe(true);
     expect(outcome.session.sovereignVerified).toBe(true);
@@ -321,10 +375,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      config: { maxFeedbackRoundsPerAction: 2 },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        config: { maxFeedbackRoundsPerAction: 2 },
+      },
+    );
 
     expect(outcome.session.classification).toBe("PATCH_FAILURE");
     expect(outcome.session.stoppedReason).toContain("repeated identical");
@@ -349,10 +407,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      config: { maxAttempts: 2, maxSteps: 10 },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        config: { maxAttempts: 2, maxSteps: 10 },
+      },
+    );
 
     expect(outcome.session.sovereignVerified).toBe(false);
     expect(outcome.session.budgets.remainingAttempts).toBe(0);
@@ -376,10 +438,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      config: { maxModelCalls: 1, maxSteps: 5 },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        config: { maxModelCalls: 1, maxSteps: 5 },
+      },
+    );
 
     expect(outcome.session.sovereignVerified).toBe(false);
     expect(outcome.session.budgets.remainingModelCalls).toBe(0);
@@ -405,10 +471,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      config: { timeoutMs: 1 }, // 1ms timeout guarantees expiration
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        config: { timeoutMs: 1 }, // 1ms timeout guarantees expiration
+      },
+    );
 
     expect(outcome.session.classification).toBe("TIMEOUT");
     expect(outcome.session.sovereignVerified).toBe(false);
@@ -473,10 +543,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      expectedFiles: ["calculator.js"], // only calculator.js allowed
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        expectedFiles: ["calculator.js"], // only calculator.js allowed
+      },
+    );
 
     expect(outcome.session.scopeViolations).toContain("unauthorized.js");
     expect(outcome.session.sovereignVerified).toBe(false);
@@ -501,9 +575,13 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     expect(outcome.session.classification).toBe("VERIFICATION_FAILURE");
     expect(outcome.session.sovereignVerified).toBe(false);
@@ -530,9 +608,13 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     expect(outcome.evidence.bundleDigest).toBeDefined();
     expect(outcome.evidence.bundleDigest.length).toBe(64);
@@ -561,9 +643,13 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     const r1 = replayEngine.reconstructRun(outcome.evidence);
     const r2 = replayEngine.reconstructRun(outcome.evidence);
@@ -576,7 +662,11 @@ module.exports = { add };
 
   // 15. No automatic commit or push
   it("15. guarantees no git commit or push was executed during the session", async () => {
-    const initialCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tmpDir }).toString().trim();
+    const initialCommit = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tmpDir,
+    })
+      .toString()
+      .trim();
 
     const mission = missionControl.createMission({
       title: "No commit guarantee",
@@ -601,7 +691,11 @@ module.exports = { add };
       testCommand: { cmd: "node", args: ["test.js"] },
     });
 
-    const currentCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tmpDir }).toString().trim();
+    const currentCommit = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tmpDir,
+    })
+      .toString()
+      .trim();
     expect(currentCommit).toBe(initialCommit);
   });
 
@@ -635,12 +729,18 @@ module.exports = { add };
     });
 
     expect(fs.existsSync(userUnstagedFile)).toBe(true);
-    expect(fs.readFileSync(userUnstagedFile, "utf8")).toBe("Important user scratch notes");
+    expect(fs.readFileSync(userUnstagedFile, "utf8")).toBe(
+      "Important user scratch notes",
+    );
   });
 
   // 17. Exception boundary: injected evidence selector failure recovers to bounded fallback
   it("17. safely handles an injected evidence selector failure without crashing and provides non-authoritative fallback", async () => {
-    const initialCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tmpDir }).toString().trim();
+    const initialCommit = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tmpDir,
+    })
+      .toString()
+      .trim();
 
     // Inject a throwing evidence selector via the 11th constructor argument
     const throwingSelector = {
@@ -705,13 +805,17 @@ module.exports = { add };
     };
 
     const maxFeedbackLimit = 300;
-    const outcome = await faultTolerantOrchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      config: {
-        minimalEvidenceSelectionEnabled: true,
-        maxFeedbackBytes: maxFeedbackLimit,
+    const outcome = await faultTolerantOrchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        config: {
+          minimalEvidenceSelectionEnabled: true,
+          maxFeedbackBytes: maxFeedbackLimit,
+        },
+        testCommand: { cmd: "node", args: ["test.js"] },
       },
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    );
 
     // 1. Repair flow handled the exception without crashing
     expect(outcome.run.status).toBe("COMPLETED");
@@ -722,8 +826,12 @@ module.exports = { add };
       (t) => t.eventType === "repair.minimal_evidence_selection_failed",
     );
     expect(failureEvent).toBeDefined();
-    expect(failureEvent?.description).toContain("Minimal evidence selection encountered error");
-    expect(failureEvent?.description).toContain("Simulated selector internal crash");
+    expect(failureEvent?.description).toContain(
+      "Minimal evidence selection encountered error",
+    );
+    expect(failureEvent?.description).toContain(
+      "Simulated selector internal crash",
+    );
 
     // 3. Fallback was marked as non-authoritative
     expect(failureEvent?.details["authoritative"]).toBe(false);
@@ -732,7 +840,9 @@ module.exports = { add };
 
     // 4. Fallback feedback in model context remained within configured byte budget
     expect(receivedFeedback).toBeDefined();
-    expect(receivedFeedback).toContain("[MINIMAL_TEST_EVIDENCE_FALLBACK: Selection failed");
+    expect(receivedFeedback).toContain(
+      "[MINIMAL_TEST_EVIDENCE_FALLBACK: Selection failed",
+    );
 
     // 5. Authoritative verification and terminal disposition remain controlled by verifier
     expect(outcome.verification.verified).toBe(true);
@@ -742,7 +852,11 @@ module.exports = { add };
     expect(outcome.evidence.disposition).toBe("ACCEPTED");
 
     // 6. No automatic commit, push, or unexpected filesystem mutation occurred
-    const currentCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tmpDir }).toString().trim();
+    const currentCommit = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
+      cwd: tmpDir,
+    })
+      .toString()
+      .trim();
     expect(currentCommit).toBe(initialCommit);
   });
 
@@ -788,9 +902,13 @@ module.exports = { add };
 
     let caughtError: Error | undefined;
     try {
-      await crashOrchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-        testCommand: { cmd: "node", args: ["test.js"] },
-      });
+      await crashOrchestrator.executeRepairSession(
+        mission.missionId,
+        modelAdapter,
+        {
+          testCommand: { cmd: "node", args: ["test.js"] },
+        },
+      );
     } catch (err: any) {
       caughtError = err;
     }
@@ -799,19 +917,27 @@ module.exports = { add };
     expect(caughtError?.message).toBe("Simulated verifier catastrophic crash");
 
     // Verify that the run was fenced to FAILED by ProductionRecoveryService
-    const runs = runControl.listRuns().filter((r) => r.missionId === mission.missionId);
+    const runs = runControl
+      .listRuns()
+      .filter((r) => r.missionId === mission.missionId);
     expect(runs.length).toBe(1);
     const sessionRun = runs[0]!;
     expect(sessionRun.status).toBe("FAILED");
 
     // Verify capability fence was revoked upon crash recovery
-    expect(fenceEnforcer.getActiveFenceForSubject("repair-orchestrator")).toBeUndefined();
+    expect(
+      fenceEnforcer.getActiveFenceForSubject("repair-orchestrator"),
+    ).toBeUndefined();
 
     // Verify timeline records session crash event
     const timeline = evidenceControl.getTimeline(sessionRun.runId);
-    const crashEvent = timeline.find((t) => t.eventType === "repair.session_crashed");
+    const crashEvent = timeline.find(
+      (t) => t.eventType === "repair.session_crashed",
+    );
     expect(crashEvent).toBeDefined();
-    expect(crashEvent?.description).toContain("Unhandled repair session exception");
+    expect(crashEvent?.description).toContain(
+      "Unhandled repair session exception",
+    );
   });
 
   // 19. Expired capability fence lease halts Stage 5 tool execution fail-closed
@@ -825,9 +951,13 @@ module.exports = { add };
     const modelAdapter: ModelAdapter = {
       async proposeAction() {
         // Force the active fence lease to be expired in the past before Stage 5 runs
-        const activeFence = fenceEnforcer.getActiveFenceForSubject("repair-orchestrator");
+        const activeFence = fenceEnforcer.getActiveFenceForSubject(
+          "repair-orchestrator",
+        );
         if (activeFence) {
-          (activeFence as any).expiresAt = new Date(Date.now() - 10000).toISOString();
+          (activeFence as any).expiresAt = new Date(
+            Date.now() - 10000,
+          ).toISOString();
         }
         return {
           thought: "Propose file read with expired fence lease",
@@ -837,13 +967,19 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     // Session halted fail-closed without executing tool
     expect(outcome.session.classification).toBe("GOVERNANCE_REJECTION");
-    expect(outcome.session.stoppedReason).toContain("Session capability fence lease expired");
+    expect(outcome.session.stoppedReason).toContain(
+      "Session capability fence lease expired",
+    );
     expect(outcome.session.sovereignVerified).toBe(false);
     expect(outcome.run.status).toBe("FAILED");
 
@@ -852,7 +988,9 @@ module.exports = { add };
       (t) => t.eventType === "repair.fence_expired",
     );
     expect(fenceExpiredEvent).toBeDefined();
-    expect(fenceExpiredEvent?.description).toContain("Session capability fence lease expired");
+    expect(fenceExpiredEvent?.description).toContain(
+      "Session capability fence lease expired",
+    );
 
     // Verify no tool execution was authorized or recorded
     const toolExecEvent = outcome.evidence.timeline.find(
@@ -865,7 +1003,8 @@ module.exports = { add };
   it("20. unhandled exception during active repair loop marks run FAILED without leaving it in VALIDATING", async () => {
     const mission = missionControl.createMission({
       title: "Mid-loop crash test",
-      description: "Verify unhandled exception while status is ACTIVE marks run FAILED",
+      description:
+        "Verify unhandled exception while status is ACTIVE marks run FAILED",
       repositoryPath: tmpDir,
     });
 
@@ -904,9 +1043,13 @@ module.exports = { add };
 
     let caughtError: Error | undefined;
     try {
-      await crashOrchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-        testCommand: { cmd: "node", args: ["test.js"] },
-      });
+      await crashOrchestrator.executeRepairSession(
+        mission.missionId,
+        modelAdapter,
+        {
+          testCommand: { cmd: "node", args: ["test.js"] },
+        },
+      );
     } catch (err: any) {
       caughtError = err;
     }
@@ -915,7 +1058,9 @@ module.exports = { add };
     expect(caughtError?.message).toBe("Simulated tool gateway fatal crash");
 
     // The run was ACTIVE when the crash occurred; it must transition to terminal FAILED, NOT stay VALIDATING
-    const runs = runControl.listRuns().filter((r) => r.missionId === mission.missionId);
+    const runs = runControl
+      .listRuns()
+      .filter((r) => r.missionId === mission.missionId);
     expect(runs.length).toBe(1);
     const sessionRun = runs[0]!;
     expect(sessionRun.status).toBe("FAILED");
@@ -950,7 +1095,8 @@ module.exports = { add };
             toolName: "write_file",
             toolInput: {
               path: "calculator.js",
-              content: "function add(a, b) { return a + b; }\nmodule.exports = { add };\n",
+              content:
+                "function add(a, b) { return a + b; }\nmodule.exports = { add };\n",
             },
           };
         } else {
@@ -964,10 +1110,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      expectedFiles: ["calculator.js"], // unauthorized.js is a scope violation!
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        expectedFiles: ["calculator.js"], // unauthorized.js is a scope violation!
+      },
+    );
 
     // Scope violation occurred
     expect(outcome.session.scopeViolations).toContain("unauthorized.js");
@@ -983,7 +1133,8 @@ module.exports = { add };
   it("22. secondary recovery failure does not mask primary session error", async () => {
     const mission = missionControl.createMission({
       title: "Secondary failure masking test",
-      description: "Ensure primary session error is preserved if recovery service fails",
+      description:
+        "Ensure primary session error is preserved if recovery service fails",
       repositoryPath: tmpDir,
     });
 
@@ -1025,9 +1176,13 @@ module.exports = { add };
 
     let caughtError: Error | undefined;
     try {
-      await orchestratorWithFailingRecovery.executeRepairSession(mission.missionId, modelAdapter, {
-        testCommand: { cmd: "node", args: ["test.js"] },
-      });
+      await orchestratorWithFailingRecovery.executeRepairSession(
+        mission.missionId,
+        modelAdapter,
+        {
+          testCommand: { cmd: "node", args: ["test.js"] },
+        },
+      );
     } catch (err: any) {
       caughtError = err;
     }
@@ -1041,7 +1196,8 @@ module.exports = { add };
   it("23. successful read_file output becomes available to the next planning turn and is cleared after consumption", async () => {
     const mission = missionControl.createMission({
       title: "Read file observation test",
-      description: "Verify read_file output is delivered to the next planning turn",
+      description:
+        "Verify read_file output is delivered to the next planning turn",
       repositoryPath: tmpDir,
     });
 
@@ -1089,20 +1245,29 @@ module.exports = { add };
     expect(receivedContexts[0]).not.toContain("=== TOOL OBSERVATION");
 
     // Turn 2: Receives the contents of calculator.js from read_file
-    expect(receivedContexts[1]).toContain("=== TOOL OBSERVATION (read_file: calculator.js) ===");
+    expect(receivedContexts[1]).toContain(
+      "=== TOOL OBSERVATION (read_file: calculator.js) ===",
+    );
     expect(receivedContexts[1]).toContain("function add(a, b)");
-    expect(receivedContexts[1]).toContain("BUG: subtraction instead of addition");
+    expect(receivedContexts[1]).toContain(
+      "BUG: subtraction instead of addition",
+    );
 
     // Turn 3: Previous read_file observation must be cleared (not reused); contains git_status observation
-    expect(receivedContexts[2]).not.toContain("=== TOOL OBSERVATION (read_file: calculator.js) ===");
-    expect(receivedContexts[2]).toContain("=== TOOL OBSERVATION (git_status) ===");
+    expect(receivedContexts[2]).not.toContain(
+      "=== TOOL OBSERVATION (read_file: calculator.js) ===",
+    );
+    expect(receivedContexts[2]).toContain(
+      "=== TOOL OBSERVATION (git_status) ===",
+    );
   });
 
   // 24. Failure feedback: failed edit_file_anchor provides diagnostic to next planning turn and is cleared after consumption
   it("24. failed edit_file_anchor provides diagnostic error to next planning turn and is cleared after consumption", async () => {
     const mission = missionControl.createMission({
       title: "Failed edit_file_anchor feedback test",
-      description: "Verify edit_file_anchor error is delivered to next turn and enables recovery",
+      description:
+        "Verify edit_file_anchor error is delivered to next turn and enables recovery",
       repositoryPath: tmpDir,
     });
 
@@ -1132,7 +1297,8 @@ module.exports = { add };
             toolName: "edit_file_anchor",
             toolInput: {
               path: "calculator.js",
-              searchAnchor: "return a - b; // BUG: subtraction instead of addition",
+              searchAnchor:
+                "return a - b; // BUG: subtraction instead of addition",
               replacementText: "return a + b; // FIXED",
             },
           };
@@ -1148,9 +1314,13 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     expect(receivedContexts.length).toBeGreaterThanOrEqual(2);
 
@@ -1158,23 +1328,34 @@ module.exports = { add };
     expect(receivedContexts[0]).not.toContain("=== TOOL ERROR");
 
     // Turn 2: Receives the exact error from LineAnchoredEditor
-    expect(receivedContexts[1]).toContain("=== TOOL ERROR (edit_file_anchor: calculator.js) ===");
-    expect(receivedContexts[1]).toContain("Search anchor not found in calculator.js: 0 occurrences matched");
-    expect(receivedContexts[1]).toContain("Guidance: Ensure searchAnchor matches the exact file contents");
+    expect(receivedContexts[1]).toContain(
+      "=== TOOL ERROR (edit_file_anchor: calculator.js) ===",
+    );
+    expect(receivedContexts[1]).toContain(
+      "Search anchor not found in calculator.js: 0 occurrences matched",
+    );
+    expect(receivedContexts[1]).toContain(
+      "Guidance: Ensure searchAnchor matches the exact file contents",
+    );
 
     // Successful edit in Turn 2 should result in successful verification and repair
     expect(outcome.verification.verified).toBe(true);
     expect(outcome.session.classification).toBe("SOVEREIGN_VERIFIED_SUCCESS");
 
     // File on disk was modified correctly
-    const finalContent = fs.readFileSync(path.join(tmpDir, "calculator.js"), "utf8");
+    const finalContent = fs.readFileSync(
+      path.join(tmpDir, "calculator.js"),
+      "utf8",
+    );
     expect(finalContent).toContain("return a + b; // FIXED");
   });
 
   // 25. Budget & Redaction: observation feedback respects maximum byte budget and redacts sensitive data
   it("25. observation feedback respects maxFeedbackBytes budget and sensitive data redaction", async () => {
     // Write a file with a sensitive token and large content
-    const largeContent = `const apiKey = "sk-super-secret-production-token-12345";\n` + "x".repeat(6000);
+    const largeContent =
+      `const apiKey = "sk-super-secret-production-token-12345";\n` +
+      "x".repeat(6000);
     fs.writeFileSync(path.join(tmpDir, "large.js"), largeContent, "utf8");
 
     const mission = missionControl.createMission({
@@ -1216,9 +1397,13 @@ module.exports = { add };
 
     // Turn 2 receives truncated observation
     const turn2Context = receivedContexts[1]!;
-    expect(turn2Context).toContain("=== TOOL OBSERVATION (read_file: large.js) ===");
+    expect(turn2Context).toContain(
+      "=== TOOL OBSERVATION (read_file: large.js) ===",
+    );
     expect(turn2Context).toContain("...[truncated for feedback budget]");
-    const obsSection = turn2Context.slice(turn2Context.indexOf("=== TOOL OBSERVATION"));
+    const obsSection = turn2Context.slice(
+      turn2Context.indexOf("=== TOOL OBSERVATION"),
+    );
     expect(Buffer.byteLength(obsSection, "utf8")).toBeLessThanOrEqual(1500);
   });
 
@@ -1226,7 +1411,8 @@ module.exports = { add };
   it("26. executes valid edit_file_anchor proposal when isGoalReached is true without discarding the edit", async () => {
     const mission = missionControl.createMission({
       title: "Compound edit and goal-reached test",
-      description: "Ensure edit_file_anchor is executed when proposal sets isGoalReached: true",
+      description:
+        "Ensure edit_file_anchor is executed when proposal sets isGoalReached: true",
       repositoryPath: tmpDir,
     });
 
@@ -1236,11 +1422,13 @@ module.exports = { add };
         proposalCount++;
         // Single turn: model proposes correct edit AND sets isGoalReached: true
         return {
-          thought: "Fix calculator defect with line anchor and signal completion",
+          thought:
+            "Fix calculator defect with line anchor and signal completion",
           toolName: "edit_file_anchor",
           toolInput: {
             path: "calculator.js",
-            searchAnchor: "return a - b; // BUG: subtraction instead of addition",
+            searchAnchor:
+              "return a - b; // BUG: subtraction instead of addition",
             replacementText: "return a + b; // FIXED_COMPOUND",
           },
           isGoalReached: true,
@@ -1248,15 +1436,22 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      expectedFiles: ["calculator.js"],
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        expectedFiles: ["calculator.js"],
+      },
+    );
 
     expect(proposalCount).toBe(1);
 
     // Edit was NOT discarded: file was modified on disk
-    const onDiskContent = fs.readFileSync(path.join(tmpDir, "calculator.js"), "utf8");
+    const onDiskContent = fs.readFileSync(
+      path.join(tmpDir, "calculator.js"),
+      "utf8",
+    );
     expect(onDiskContent).toContain("return a + b; // FIXED_COMPOUND");
 
     // Sovereign verification ran on the patched file and succeeded
@@ -1267,7 +1462,9 @@ module.exports = { add };
 
     // Timeline confirms tool execution and completion evidence
     const timeline = evidenceControl.getTimeline(outcome.run.runId);
-    const toolExecEntry = timeline.find((e) => e.eventType === "repair.file_anchored_edit");
+    const toolExecEntry = timeline.find(
+      (e) => e.eventType === "repair.file_anchored_edit",
+    );
     expect(toolExecEntry).toBeDefined();
     expect(toolExecEntry?.details["outcome"]).toBe("SUCCESS");
   });
@@ -1276,7 +1473,8 @@ module.exports = { add };
   it("27. pure goal-reached signal terminates loop without executing unnecessary tool operations", async () => {
     const mission = missionControl.createMission({
       title: "Pure goal-reached signal test",
-      description: "Ensure pure completion signal halts loop without running tools",
+      description:
+        "Ensure pure completion signal halts loop without running tools",
       repositoryPath: tmpDir,
     });
 
@@ -1293,19 +1491,27 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     expect(proposalCount).toBe(1);
 
     // Timeline confirms model declared done without tool execution
     const timeline = evidenceControl.getTimeline(outcome.run.runId);
-    const declaredDone = timeline.find((e) => e.eventType === "repair.model_declared_done");
+    const declaredDone = timeline.find(
+      (e) => e.eventType === "repair.model_declared_done",
+    );
     expect(declaredDone).toBeDefined();
     expect(declaredDone?.description).toContain("without pending mutation");
 
-    const executedTools = timeline.filter((e) => e.eventType === "tool.executed");
+    const executedTools = timeline.filter(
+      (e) => e.eventType === "tool.executed",
+    );
     expect(executedTools.length).toBe(0);
 
     // Independent sovereign verification ran on unedited file and failed
@@ -1317,7 +1523,8 @@ module.exports = { add };
   it("28. failed edit_file_anchor with isGoalReached does not terminate prematurely when attempts remain", async () => {
     const mission = missionControl.createMission({
       title: "Failed edit with goal-reached test",
-      description: "Ensure failed edit delivers error to next turn despite isGoalReached: true",
+      description:
+        "Ensure failed edit delivers error to next turn despite isGoalReached: true",
       repositoryPath: tmpDir,
     });
 
@@ -1348,7 +1555,8 @@ module.exports = { add };
             toolName: "edit_file_anchor",
             toolInput: {
               path: "calculator.js",
-              searchAnchor: "return a - b; // BUG: subtraction instead of addition",
+              searchAnchor:
+                "return a - b; // BUG: subtraction instead of addition",
               replacementText: "return a + b; // FIXED_RECOVERED",
             },
             isGoalReached: true,
@@ -1357,22 +1565,33 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     expect(callCount).toBe(2);
     expect(receivedContexts.length).toBe(2);
 
     // Turn 2 received actual tool error
-    expect(receivedContexts[1]).toContain("=== TOOL ERROR (edit_file_anchor: calculator.js) ===");
-    expect(receivedContexts[1]).toContain("Search anchor not found in calculator.js: 0 occurrences matched");
+    expect(receivedContexts[1]).toContain(
+      "=== TOOL ERROR (edit_file_anchor: calculator.js) ===",
+    );
+    expect(receivedContexts[1]).toContain(
+      "Search anchor not found in calculator.js: 0 occurrences matched",
+    );
 
     // Final outcome is verified success after recovery in Turn 2
     expect(outcome.verification.verified).toBe(true);
     expect(outcome.session.classification).toBe("SOVEREIGN_VERIFIED_SUCCESS");
 
-    const onDiskContent = fs.readFileSync(path.join(tmpDir, "calculator.js"), "utf8");
+    const onDiskContent = fs.readFileSync(
+      path.join(tmpDir, "calculator.js"),
+      "utf8",
+    );
     expect(onDiskContent).toContain("return a + b; // FIXED_RECOVERED");
   });
 
@@ -1380,7 +1599,8 @@ module.exports = { add };
   it("29. failed edit_file_anchor with isGoalReached and 1 attempt budget safely fails without inventing success", async () => {
     const mission = missionControl.createMission({
       title: "Exhausted budget failure test",
-      description: "Ensure single-attempt failure with isGoalReached: true fails closed safely",
+      description:
+        "Ensure single-attempt failure with isGoalReached: true fails closed safely",
       repositoryPath: tmpDir,
     });
 
@@ -1399,10 +1619,14 @@ module.exports = { add };
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, modelAdapter, {
-      config: { maxAttempts: 1, maxSteps: 1 },
-      testCommand: { cmd: "node", args: ["test.js"] },
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      modelAdapter,
+      {
+        config: { maxAttempts: 1, maxSteps: 1 },
+        testCommand: { cmd: "node", args: ["test.js"] },
+      },
+    );
 
     // Zero files modified
     expect(outcome.changedFiles.length).toBe(0);

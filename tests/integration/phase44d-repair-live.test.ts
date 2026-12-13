@@ -128,7 +128,7 @@ describe("Phase 44D — Single Governed Repair Trial", () => {
       }
     }
 
-    const initialTargetContent = task.initialFiles["src/calc.js"];
+    const initialTargetContent = task.initialFiles["src/calc.js"]!;
     const targetFileModified = targetFileFound && finalTargetContent !== initialTargetContent;
 
     const verifyEvt = result.evidenceBundle.events.find(

@@ -35,13 +35,12 @@ import {
   AgreementProposal,
   GovernedAgreement,
   QuorumPolicy,
-  PartitionTopologyType,
+  
   computeGovernedMessageHash,
   computeAgreementProposalHash,
-  computeGovernedAgreementHash,
   computeEquivocationEvidenceHash,
-  computePartitionSnapshotHash,
-  computeQuorumDecisionHash,
+  
+  
 } from "../../src/domain/governed-agreement.js";
 import { FaultInjector } from "../../src/application/fault-injector.js";
 import { ByzantineAgreementCoordinator } from "../../src/application/byzantine-agreement-coordinator.js";
@@ -503,7 +502,7 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
     });
 
     it("6.2 evidence hash changes if detection latency modified", () => {
-      const target = { targetType: "AGENT" as const, targetId: "agent-1" };
+      
       const raw1: Omit<FaultEvidence, "hash"> = {
         evidenceId: "ev-1",
         scenarioId: "sc-1",
@@ -582,8 +581,8 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
       injector.enqueueMessage(msg);
       const delivered = injector.deliverChannelMessages("ch-agent-1->agent-2");
       expect(delivered.length).toBe(1);
-      expect(delivered[0].deliveryState).toBe("DELIVERED");
-      expect(delivered[0].deliveredAt).toBeDefined();
+      expect(delivered[0]!.deliveryState).toBe("DELIVERED");
+      expect(delivered[0]!.deliveredAt).toBeDefined();
     });
 
     it("7.5 clear delivered messages from channel queue after delivery", () => {
@@ -684,7 +683,7 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
       const msg = makeMessage("agent-1", "agent-3", 1, { data: 5 });
       injector.enqueueMessage(msg);
       const delivered = injector.deliverChannelMessages("ch-agent-1->agent-3");
-      expect(delivered[0].hash).toHaveLength(64);
+      expect(delivered[0]!.hash).toHaveLength(64);
     });
   });
 
@@ -922,9 +921,9 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
       );
       // Deliver channel messages
       const msgs = injector.deliverChannelMessages("ch-agent-2->agent-1");
-      if (msgs.length > 0) coordinator.submitObservation(msgs[0]);
+      if (msgs.length > 0) coordinator.submitObservation(msgs[0]!);
       const msgs2 = injector.deliverChannelMessages("ch-agent-2->agent-3");
-      if (msgs2.length > 0) coordinator.submitObservation(msgs2[0]);
+      if (msgs2.length > 0) coordinator.submitObservation(msgs2[0]!);
 
       const updated = coordinator.getAgreement(agr.agreementId);
       expect(updated?.equivocationDetected).toBe(true);
@@ -1010,11 +1009,7 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
       const prop = makeProposal("prop-pA-3", "sub-pA-3", { v: 1 }, "FIRST_OBSERVATION");
       const agr = coordinator.proposeAgreement(prop);
       // Clear agreeing
-      const emptyAgr: GovernedAgreement = {
-        ...agr,
-        agreeingParticipants: [],
-        hash: computeGovernedAgreementHash({ ...agr, agreeingParticipants: [] }),
-      };
+      
       const dec = coordinator.evaluateQuorum(agr.agreementId, "FIRST_OBSERVATION");
       expect(dec.affirmativeVotes).toBeGreaterThanOrEqual(1);
     });
@@ -1274,7 +1269,7 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
       triggerEquivocation();
       const records = coordinator.getEquivocationRecords();
       expect(records.length).toBeGreaterThanOrEqual(1);
-      const rec = records[records.length - 1];
+      const rec = records[records.length - 1]!;
       expect(rec.conflictingMessageIds.length).toBe(2);
       expect(rec.observedContradiction).toContain("contradictory payloads");
     });
@@ -1361,12 +1356,12 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
     });
 
     it("21.4 detected contradiction is human-auditable and explicit", () => {
-      const rec = coordinator.getEquivocationRecords()[0];
+      const rec = coordinator.getEquivocationRecords()[0]!;
       expect(rec.observedContradiction.length).toBeGreaterThan(10);
     });
 
     it("21.5 sequence number is preserved in evidence record", () => {
-      const rec = coordinator.getEquivocationRecords()[0];
+      const rec = coordinator.getEquivocationRecords()[0]!;
       expect(typeof rec.sequence).toBe("number");
     });
   });
@@ -1418,9 +1413,9 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
       // Inject equivocation on this subject
       injector.injectEquivocation("agent-eq-2", "run-1", "task-1", "sub-quar-stat", { v: 1 }, { v: 2 }, "agent-1", "agent-3", "c", "h", "p");
       const msgs1 = injector.deliverChannelMessages("ch-agent-eq-2->agent-1");
-      if (msgs1.length) coordinator.submitObservation(msgs1[0]);
+      if (msgs1.length) coordinator.submitObservation(msgs1[0]!);
       const msgs2 = injector.deliverChannelMessages("ch-agent-eq-2->agent-3");
-      if (msgs2.length) coordinator.submitObservation(msgs2[0]);
+      if (msgs2.length) coordinator.submitObservation(msgs2[0]!);
 
       const dec = coordinator.evaluateQuorum(agr.agreementId);
       expect(dec.decision).toBe("QUARANTINE");
@@ -1639,7 +1634,7 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
     it("27.2 monotonic epoch increment on repeated partitions", () => {
       const allP5 = injector.getAllPartitions().filter((p) => p.topologyType === "P5");
       expect(allP5.length).toBe(3);
-      expect(allP5[2].epoch).toBe(3);
+      expect(allP5[2]!.epoch).toBe(3);
     });
 
     it("27.3 no stale epoch state persists after all rejoins heal", () => {
@@ -1868,7 +1863,7 @@ describe("Phase 98: Governed Autonomous Multi-Agent Fault Injection and Byzantin
       const agr = coordinator.proposeAgreement(prop);
       const dec = coordinator.evaluateQuorum(agr.agreementId);
       expect(dec.decision).toBe("PARTITION_BLOCKED");
-      injector.healPartition(injector.getActivePartitions()[0].partitionId);
+      injector.healPartition(injector.getActivePartitions()[0]!.partitionId);
     });
 
     it("33.5 zero split-brain acceptance rate achieved across all trials", () => {

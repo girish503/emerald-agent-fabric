@@ -27,19 +27,16 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { LineAnchoredEditor } from "../../src/production/repair/line-anchored-editor.js";
-import { ProposalValidator } from "../../src/application/proposal-validator.js";
 import { PostPassVerificationLatch } from "../../src/application/post-pass-verification-latch.js";
 import { SqliteStateStore } from "../../src/adapters/persistence/sqlite-state-store.js";
 import { SystemClock } from "../../src/ports/clock.port.js";
-import { LeaseExpiredError, LeaseLostError } from "../../src/domain/errors.js";
+import { LeaseExpiredError } from "../../src/domain/errors.js";
 import { Action } from "../../src/domain/action.js";
 import { createMissionContract, createResourceLimits, createExecutionPolicy } from "../../src/domain/index.js";
 import { DurableRollbackEngine } from "../../src/recovery/durable-rollback-engine.js";
 import { RecoverySupervisor } from "../../src/recovery/recovery-supervisor.js";
 import { ActiveWorkerLeaseFencingError } from "../../src/domain/errors.js";
-import { MutationIntent, computeRecoveryDedupToken } from "../../src/domain/mutation-intent.js";
-import { MutationAuthorityContext } from "../../src/ports/mutation-intent-store.port.js";
-import { randomUUID } from "node:crypto";
+import { computeRecoveryDedupToken } from "../../src/domain/mutation-intent.js";
 
 // Helper to compute SHA-256
 function sha256(content: string | Buffer): string {
@@ -353,7 +350,7 @@ describe("Phase 48AD.1B: Rollback Safety Contract Tests", () => {
       fs.mkdirSync(path.dirname(targetPath), { recursive: true });
       const contentA = "export function add(a: number, b: number): number { return a + b; }\n";
       fs.writeFileSync(targetPath, contentA, "utf8");
-      const digestA = sha256(contentA);
+      
 
       // Mutate to content B (the runtime edit)
       const contentB = "export function add(a: number, b: number): number { return (a + b) | 0; }\n";
@@ -415,10 +412,8 @@ describe("Phase 48AD.1B: Rollback Safety Contract Tests", () => {
         taskId: "task-1",
         contractId: "contract-1",
         version: 1,
-        title: "Test Contract",
-        description: "Test",
         resourceLimits: createResourceLimits({ timeoutMs: 10000, maxAttempts: 3, maxOutputBytes: 1048576 }),
-        policy: createExecutionPolicy({ allowedOperations: ["read_file", "edit_file"], isolationRequirement: "IN_PROCESS" }),
+        policy: createExecutionPolicy({ allowedCapabilities: ["workspace.file.read", "workspace.file.write"], isolationRequirement: "IN_PROCESS" }),
       });
 
       // Register task, contract, worker, lease, and run within atomic transaction

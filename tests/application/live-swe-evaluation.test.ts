@@ -93,7 +93,7 @@ class CalcBugFixScriptedProvider implements ModelProviderPort {
 
     let payload: Record<string, unknown>;
 
-    if (userMsg.includes("return a + b")) {
+    if (userMsg.includes("bytesWritten")) {
       payload = {
         isGoalReached: true,
         contextSnapshotHash,
@@ -570,7 +570,7 @@ describe("Phase 9: Empirical Evaluation of Frozen Reflex on Live SWE Workloads",
       // Both conditions fail objective criteria (target file is impossible)
       expect(taskRes.baselineTrials.every((t) => !t.verificationPassed)).toBe(true);
       expect(taskRes.reflexTrials.every((t) => !t.verificationPassed)).toBe(true);
-      expect(taskRes.baselinePassRate).toBeUndefined();
+      expect(taskRes.baselinePassRate).toBe(0);
       expect(taskRes.reflexPassRate).toBeUndefined();
 
       // Baseline executed until step/action ceiling

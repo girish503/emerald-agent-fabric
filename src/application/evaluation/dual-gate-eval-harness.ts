@@ -480,15 +480,27 @@ export class DualGateEvaluationHarness {
         }
 
         const request: ModelProviderRequest = {
-          requestId: `eval-req-${trialId}-step-${step}`,
-          model: options.modelId,
-          input: [...conversation],
-          generation: {
-            temperature: 0.0,
-          },
-          timeoutMs: effectiveStepTimeoutMs,
-          abortSignal: stepAbortController.signal,
-        };
+                  requestId: `eval-req-${trialId}-step-${step}`,
+                  model: options.modelId,
+                  input: [...conversation],
+                  generation: {
+                    temperature: 0.0,
+                  },
+                  timeoutMs: effectiveStepTimeoutMs,
+                  abortSignal: stepAbortController.signal,
+                };
+
+                // Hard trial-deadline guard: if the step outlives the total trial budget (e.g. the
+                // configured step timeout is larger than the remaining budget), abort the in-flight
+                // provider request so it cannot outlive the trial or mutate the outcome.
+                const trialDeadlineTimer = setTimeout(() => {
+                  if (!stepAbortController.signal.aborted) {
+                    stepAbortController.abort(
+                      new Error(`TRIAL_WALL_CLOCK_TIMEOUT: Trial execution deadline exceeded during step ${step + 1}`),
+                    );
+                  }
+                }, Math.max(1, deadline - Date.now()));
+                trialDeadlineTimer.unref?.();
 
         let stepTimer: NodeJS.Timeout | undefined;
         let stepTimerFired = false;
@@ -517,12 +529,13 @@ export class DualGateEvaluationHarness {
           const response = await Promise.race(racePromises);
           rawContent = response.outputText?.trim() ?? "";
         } finally {
-          if (stepTimer !== undefined) {
-            clearTimeout(stepTimer);
-            stepTimer = undefined;
-          }
-          cleanupCallerAbort?.();
-        }
+                  if (stepTimer !== undefined) {
+                    clearTimeout(stepTimer);
+                    stepTimer = undefined;
+                  }
+                  clearTimeout(trialDeadlineTimer);
+                  cleanupCallerAbort?.();
+                }
 
         proposalsRecorded.push(rawContent);
 

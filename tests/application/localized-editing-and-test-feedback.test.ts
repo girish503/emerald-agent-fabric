@@ -28,41 +28,28 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { LineAnchoredEditor } from "../../src/production/repair/line-anchored-editor.js";
+import {
+  ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA,
+  deriveActionProposalSchema,
+} from "../../src/application/live-agent-brain.js";
 import { EditFileToolAdapter } from "../../src/adapters/tools/edit-file.tool-adapter.js";
 import {
   EDIT_FILE_TOOL,
   INITIAL_TOOL_DEFINITIONS,
   StaticToolRegistry,
-  staticToolRegistry,
 } from "../../src/domain/tool.js";
-import {
-  EditFileInputSchema,
-  EditFileOutputSchema,
-} from "../../src/domain/tool-schemas.js";
-import {
-  ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA,
-  deriveActionProposalSchema,
-  EDIT_FILE_SCHEMA_BRANCH,
-} from "../../src/application/live-agent-brain.js";
-import {
-  DEFAULT_MAX_CONSECUTIVE_INEFFECTIVE_EDITS,
-  DEFAULT_STEP_CONTROLLER_BUDGET,
-  DETERMINISTIC_TOOL_PARAMETER_MAPPINGS,
-  deriveActionableValidationGuidance,
-} from "../../src/application/agent-step-controller.js";
 import { ProposalValidator } from "../../src/application/proposal-validator.js";
 import {
-  computeContextHash,
+  
   ContextSnapshot,
   DEFAULT_CONTEXT_BUDGET,
-  Observation,
 } from "../../src/domain/context.js";
 import {
   createExecutionPolicy,
   createMissionContract,
   createResourceLimits,
-  createVerificationSpec,
-  MissionContract,
+  
+  
 } from "../../src/domain/index.js";
 import { RunSnapshot } from "../../src/domain/invariants.js";
 import {
@@ -212,6 +199,7 @@ describe("Phase 47A: Governed Localized Editing & Test-Guided Repair", () => {
         path: filePath,
         searchAnchor: "  return a - b;",
         replacementText: "  return a + b;",
+        allowMultipleMatches: false,
       }
     );
 
@@ -268,6 +256,7 @@ describe("Phase 47A: Governed Localized Editing & Test-Guided Repair", () => {
           path: filePath,
           searchAnchor: "return a * b * c;",
           replacementText: "return a + b;",
+          allowMultipleMatches: false,
         }
       )
     ).rejects.toThrow(/Search anchor not found in .* 0 occurrences matched/);
@@ -351,6 +340,7 @@ describe("Phase 47A: Governed Localized Editing & Test-Guided Repair", () => {
           path: "../../outside-workspace.js",
           searchAnchor: "foo",
           replacementText: "bar",
+          allowMultipleMatches: false,
         }
       )
     ).rejects.toThrow(/Path traversal denied outside workspace/);
@@ -387,7 +377,7 @@ describe("Phase 47A: Governed Localized Editing & Test-Guided Repair", () => {
   // Criterion 6: F2P failure feedback is captured and delivered into context
   // --------------------------------------------------------------------------
   it("Criterion 6: F2P failure feedback is captured and delivered into context", async () => {
-    let capturedVerificationObs: Observation | undefined;
+    
 
     const fakeFetch = createScriptedOllamaFetch([
       // Step 1: Read file
@@ -818,7 +808,7 @@ describe("Phase 47A: Governed Localized Editing & Test-Guided Repair", () => {
 
     expect(decision.valid).toBe(false);
     if (!decision.valid) {
-      const failure = decision as ProposalValidationFailure;
+      const failure = decision;
       expect(failure.reason).toBe("UNAUTHORIZED_CAPABILITY");
       expect(failure.message).toContain("workspace.file.write");
     }
@@ -830,13 +820,13 @@ describe("Phase 47A: Governed Localized Editing & Test-Guided Repair", () => {
   it("Criterion 11: static schema behavior preserved when dynamic filtering is disabled", () => {
     const tools = INITIAL_TOOL_DEFINITIONS;
 
-    // With enableDynamicToolFiltering: false, always returns exactly the static 7-branch schema
+    // With enableDynamicToolFiltering: false, always returns exactly the static 8-branch schema
     const staticDerived = deriveActionProposalSchema(tools, {
       enableDynamicToolFiltering: false,
     });
 
     expect(staticDerived).toBe(ACTION_PROPOSAL_STRUCTURED_OUTPUT_SCHEMA);
-    expect((staticDerived.jsonSchema as any).anyOf.length).toBe(7);
+    expect((staticDerived.jsonSchema as any).anyOf.length).toBe(8);
 
     // With dynamic filtering enabled and edit_file present, includes edit_file branch
     const extendedTools = [...tools, EDIT_FILE_TOOL];

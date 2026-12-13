@@ -31,9 +31,6 @@ import {
   SnapshotContainmentError,
   SnapshotCreationError,
   ToolCancelledError,
-  ToolOutputLimitExceededError,
-  ToolPreconditionFailedError,
-  ToolWorkspaceBoundaryViolationError,
 } from "../../src/domain/errors.js";
 import { RunSnapshot } from "../../src/domain/invariants.js";
 import { ToolExecutionContext } from "../../src/ports/tool-adapter.port.js";
@@ -58,6 +55,33 @@ import { ModelAdapter } from "../../src/runtime/production-runtime-engine.js";
 
 function sha256(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex");
+}
+
+function resolveGitExecutable(): string {
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "C:/Program Files/Git/bin/git.exe",
+          "C:/Program Files/Git/cmd/git.exe",
+          "git.exe",
+          "git",
+        ]
+      : ["git"];
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore" });
+      return candidate;
+    } catch {
+      // Fall through to the next candidate; PATH can expose a blocked git shim.
+    }
+  }
+  throw new Error("No usable git executable found");
+}
+
+function at<T>(items: readonly T[], index: number): T {
+  const value = items[index];
+  if (value === undefined) throw new Error(`Missing item at index ${index}`);
+  return value;
 }
 
 describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
@@ -184,10 +208,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       });
 
       // Active supervisor lease
-      db.prepare(`
+      db.prepare(
+        `
         INSERT INTO supervisor_leases (lease_id, run_id, supervisor_id, acquired_at, expires_at, state)
         VALUES (?, ?, ?, ?, ?, 'ACTIVE')
-      `).run(TEST_SUPERVISOR_LEASE_ID, TEST_RUN_ID, TEST_SUPERVISOR_ID, "2026-10-28T12:00:00.000Z", "2099-01-01T00:00:00.000Z");
+      `,
+      ).run(
+        TEST_SUPERVISOR_LEASE_ID,
+        TEST_RUN_ID,
+        TEST_SUPERVISOR_ID,
+        "2026-10-28T12:00:00.000Z",
+        "2099-01-01T00:00:00.000Z",
+      );
     });
 
     // 3. Isolated temp workspace
@@ -207,7 +239,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     }
   });
 
-  function createExecutionContext(leaseId: string = TEST_LEASE_ID): ToolExecutionContext {
+  function createExecutionContext(
+    leaseId: string = TEST_LEASE_ID,
+  ): ToolExecutionContext {
     return {
       runId: TEST_RUN_ID,
       taskId: TEST_TASK_ID,
@@ -233,7 +267,8 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
   it("Scenario 1: Pre-mutation intent lifecycle succeeds and persists COMMITTED intent before returning", () => {
     const filePath = path.join(workspaceRoot, "src", "math.ts");
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const initialContent = "export function add(a: number, b: number): number {\n  return a - b;\n}\n";
+    const initialContent =
+      "export function add(a: number, b: number): number {\n  return a - b;\n}\n";
     fs.writeFileSync(filePath, initialContent, "utf8");
 
     const baseDigest = sha256(initialContent);
@@ -252,7 +287,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         replacementText: "return a + b;",
       },
       workspaceRoot,
-      mutationOptions
+      mutationOptions,
     );
 
     expect(result.success).toBe(true);
@@ -319,7 +354,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "9090",
         },
         workspaceRoot,
-        mutationOptions
+        mutationOptions,
       );
     }).toThrow(/Simulated SQLite database lock failure/);
 
@@ -327,7 +362,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     expect(fs.readFileSync(filePath, "utf8")).toBe(originalContent);
 
     // Zero intents should be persisted in store
-    expect(store.getLatestIntentForPath(TEST_RUN_ID, "src/service.ts")).toBeNull();
+    expect(
+      store.getLatestIntentForPath(TEST_RUN_ID, "src/service.ts"),
+    ).toBeNull();
   });
 
   // --------------------------------------------------------------------------
@@ -341,7 +378,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
 
     // Case 3a: Timed-out lease timestamp throws LeaseExpiredError
     store.transaction((tx) => {
-      (tx as any).db.prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?").run(TIMED_OUT_LEASE_ID, TEST_RUN_ID);
+      (tx as any).db
+        .prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?")
+        .run(TIMED_OUT_LEASE_ID, TEST_RUN_ID);
     });
     try {
       expect(() => {
@@ -357,18 +396,22 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             workerId: TEST_WORKER_ID,
             workerLeaseId: TIMED_OUT_LEASE_ID,
             store,
-          }
+          },
         );
       }).toThrow(LeaseExpiredError);
     } finally {
       store.transaction((tx) => {
-        (tx as any).db.prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?").run(TEST_LEASE_ID, TEST_RUN_ID);
+        (tx as any).db
+          .prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?")
+          .run(TEST_LEASE_ID, TEST_RUN_ID);
       });
     }
 
     // Case 3b: Revoked/non-active lease state throws LeaseLostError
     store.transaction((tx) => {
-      (tx as any).db.prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?").run(EXPIRED_LEASE_ID, TEST_RUN_ID);
+      (tx as any).db
+        .prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?")
+        .run(EXPIRED_LEASE_ID, TEST_RUN_ID);
     });
     try {
       expect(() => {
@@ -384,18 +427,22 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             workerId: TEST_WORKER_ID,
             workerLeaseId: EXPIRED_LEASE_ID,
             store,
-          }
+          },
         );
       }).toThrow(LeaseLostError);
     } finally {
       store.transaction((tx) => {
-        (tx as any).db.prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?").run(TEST_LEASE_ID, TEST_RUN_ID);
+        (tx as any).db
+          .prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?")
+          .run(TEST_LEASE_ID, TEST_RUN_ID);
       });
     }
 
     // Disk remains untouched
     expect(fs.readFileSync(filePath, "utf8")).toBe(originalContent);
-    expect(store.getLatestIntentForPath(TEST_RUN_ID, "src/config.ts")).toBeNull();
+    expect(
+      store.getLatestIntentForPath(TEST_RUN_ID, "src/config.ts"),
+    ).toBeNull();
   });
 
   // --------------------------------------------------------------------------
@@ -425,7 +472,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           expectedDigest: staleDigest,
         },
         workspaceRoot,
-        mutationOptions
+        mutationOptions,
       );
     }).toThrow(/Stale edit precondition failed/);
 
@@ -450,7 +497,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "const y = 3;",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(/Search anchor not found/);
 
@@ -472,7 +524,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "single",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(/Ambiguous search anchor/);
 
@@ -494,7 +551,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "const id = 42;",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(/searchAnchor' and 'replacementText' are identical/);
 
@@ -516,7 +578,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "something",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(/searchAnchor' cannot be empty or whitespace-only/);
 
@@ -552,7 +619,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             workerLeaseId: TEST_LEASE_ID,
             store,
             mutationId: customMutationId,
-          }
+          },
         );
       }).toThrow(/Failed to commit atomic edit/);
     } finally {
@@ -586,25 +653,55 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
 
     // Edit 1: step 0 -> step 1
     const res1 = editor.applyEdit(
-      { path: "src/pipeline.ts", searchAnchor: "step: 0", replacementText: "step: 1" },
+      {
+        path: "src/pipeline.ts",
+        searchAnchor: "step: 0",
+        replacementText: "step: 1",
+      },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store, mutationId: "mut-pipe-01" }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+        mutationId: "mut-pipe-01",
+      },
     );
     const d1 = res1.resultingDigest;
 
     // Edit 2: step 1 -> step 2
     const res2 = editor.applyEdit(
-      { path: "src/pipeline.ts", searchAnchor: "step: 1", replacementText: "step: 2" },
+      {
+        path: "src/pipeline.ts",
+        searchAnchor: "step: 1",
+        replacementText: "step: 2",
+      },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store, mutationId: "mut-pipe-02" }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+        mutationId: "mut-pipe-02",
+      },
     );
     const d2 = res2.resultingDigest;
 
     // Edit 3: step 2 -> step 3
     const res3 = editor.applyEdit(
-      { path: "src/pipeline.ts", searchAnchor: "step: 2", replacementText: "step: 3" },
+      {
+        path: "src/pipeline.ts",
+        searchAnchor: "step: 2",
+        replacementText: "step: 3",
+      },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store, mutationId: "mut-pipe-03" }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+        mutationId: "mut-pipe-03",
+      },
     );
     const d3 = res3.resultingDigest;
 
@@ -612,23 +709,23 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const history = store.getIntentsForPath(TEST_RUN_ID, "src/pipeline.ts");
     expect(history.length).toBe(3);
 
-    expect(history[0].mutationId).toBe("mut-pipe-01");
-    expect(history[0].pathMutationVersion).toBe(1);
-    expect(history[0].parentMutationId).toBeNull();
-    expect(history[0].baseDigest).toBe(d0);
-    expect(history[0].expectedResultingDigest).toBe(d1);
+    expect(at(history, 0).mutationId).toBe("mut-pipe-01");
+    expect(at(history, 0).pathMutationVersion).toBe(1);
+    expect(at(history, 0).parentMutationId).toBeNull();
+    expect(at(history, 0).baseDigest).toBe(d0);
+    expect(at(history, 0).expectedResultingDigest).toBe(d1);
 
-    expect(history[1].mutationId).toBe("mut-pipe-02");
-    expect(history[1].pathMutationVersion).toBe(2);
-    expect(history[1].parentMutationId).toBe("mut-pipe-01");
-    expect(history[1].baseDigest).toBe(d1);
-    expect(history[1].expectedResultingDigest).toBe(d2);
+    expect(at(history, 1).mutationId).toBe("mut-pipe-02");
+    expect(at(history, 1).pathMutationVersion).toBe(2);
+    expect(at(history, 1).parentMutationId).toBe("mut-pipe-01");
+    expect(at(history, 1).baseDigest).toBe(d1);
+    expect(at(history, 1).expectedResultingDigest).toBe(d2);
 
-    expect(history[2].mutationId).toBe("mut-pipe-03");
-    expect(history[2].pathMutationVersion).toBe(3);
-    expect(history[2].parentMutationId).toBe("mut-pipe-02");
-    expect(history[2].baseDigest).toBe(d2);
-    expect(history[2].expectedResultingDigest).toBe(d3);
+    expect(at(history, 2).mutationId).toBe("mut-pipe-03");
+    expect(at(history, 2).pathMutationVersion).toBe(3);
+    expect(at(history, 2).parentMutationId).toBe("mut-pipe-02");
+    expect(at(history, 2).baseDigest).toBe(d2);
+    expect(at(history, 2).expectedResultingDigest).toBe(d3);
 
     expect(fs.readFileSync(filePath, "utf8")).toBe("step: 3\n");
   });
@@ -645,7 +742,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     editor.applyEdit(
       { path: "src/state.ts", searchAnchor: "v1", replacementText: "v2" },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+      },
     );
 
     // Uncooperative external modification changes file out of band!
@@ -656,7 +758,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       editor.applyEdit(
         { path: "src/state.ts", searchAnchor: "v2", replacementText: "v3" },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(/Digest chain continuity violation/);
 
@@ -683,11 +790,20 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "b",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
-    }).toThrow(/File size limit exceeded for line-anchored edit: 1048577 bytes exceeds maximum 1048576 bytes/);
+    }).toThrow(
+      /File size limit exceeded for line-anchored edit: 1048577 bytes exceeds maximum 1048576 bytes/,
+    );
 
-    expect(store.getLatestIntentForPath(TEST_RUN_ID, "src/huge.txt")).toBeNull();
+    expect(
+      store.getLatestIntentForPath(TEST_RUN_ID, "src/huge.txt"),
+    ).toBeNull();
   });
 
   // --------------------------------------------------------------------------
@@ -697,7 +813,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const filePath = path.join(workspaceRoot, "src", "binary.bin");
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
-    const binaryBuffer = Buffer.from([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x00, 0x57, 0x6f, 0x72, 0x6c, 0x64]);
+    const binaryBuffer = Buffer.from([
+      0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x00, 0x57, 0x6f, 0x72, 0x6c, 0x64,
+    ]);
     fs.writeFileSync(filePath, binaryBuffer);
 
     expect(() => {
@@ -708,11 +826,20 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "Goodbye",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
-    }).toThrow(/Binary file detected: target file contains null bytes \(0x00\)/);
+    }).toThrow(
+      /Binary file detected: target file contains null bytes \(0x00\)/,
+    );
 
-    expect(store.getLatestIntentForPath(TEST_RUN_ID, "src/binary.bin")).toBeNull();
+    expect(
+      store.getLatestIntentForPath(TEST_RUN_ID, "src/binary.bin"),
+    ).toBeNull();
   });
 
   // --------------------------------------------------------------------------
@@ -723,7 +850,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
     // 0xC3 0x28 is an invalid 2-byte UTF-8 sequence
-    const invalidUtf8Buffer = Buffer.from([0x66, 0x6f, 0x6f, 0xc3, 0x28, 0x62, 0x61, 0x72]);
+    const invalidUtf8Buffer = Buffer.from([
+      0x66, 0x6f, 0x6f, 0xc3, 0x28, 0x62, 0x61, 0x72,
+    ]);
     fs.writeFileSync(filePath, invalidUtf8Buffer);
 
     expect(() => {
@@ -734,11 +863,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "baz",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(/Invalid UTF-8 encoding in target file/);
 
-    expect(store.getLatestIntentForPath(TEST_RUN_ID, "src/invalid-utf8.txt")).toBeNull();
+    expect(
+      store.getLatestIntentForPath(TEST_RUN_ID, "src/invalid-utf8.txt"),
+    ).toBeNull();
   });
 
   // --------------------------------------------------------------------------
@@ -753,7 +889,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           replacementText: "bar",
         },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(/Path traversal denied outside workspace/);
 
@@ -774,7 +915,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         searchAnchor: "const v = 1;",
         replacementText: "const v = 2;",
       },
-      workspaceRoot
+      workspaceRoot,
     );
 
     expect(result.success).toBe(true);
@@ -798,6 +939,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       path: "src/adapter.ts",
       searchAnchor: "active = false",
       replacementText: "active = true",
+      allowMultipleMatches: false,
     });
 
     expect(output.applied).toBe(true);
@@ -837,11 +979,14 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         path: "src/cancel.ts",
         searchAnchor: "unmodified",
         replacementText: "modified",
-      })
+        allowMultipleMatches: false,
+      }),
     ).rejects.toThrow(ToolCancelledError);
 
     expect(fs.readFileSync(filePath, "utf8")).toBe(content);
-    expect(store.getLatestIntentForPath(TEST_RUN_ID, "src/cancel.ts")).toBeNull();
+    expect(
+      store.getLatestIntentForPath(TEST_RUN_ID, "src/cancel.ts"),
+    ).toBeNull();
   });
 
   // --------------------------------------------------------------------------
@@ -859,14 +1004,16 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         searchAnchor: "return 10;",
         replacementText: "return 20;",
       },
-      workspaceRoot
+      workspaceRoot,
     );
 
     expect(plan.relativePath).toBe("src/plan.ts");
     expect(plan.originalContent).toBe(content);
     expect(plan.originalDigest).toBe(sha256(content));
     expect(plan.newContent).toBe("function compute() { return 20; }\n");
-    expect(plan.resultingDigest).toBe(sha256("function compute() { return 20; }\n"));
+    expect(plan.resultingDigest).toBe(
+      sha256("function compute() { return 20; }\n"),
+    );
     expect(plan.occurrences).toBe(1);
     expect(plan.replacedCount).toBe(1);
 
@@ -898,7 +1045,8 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         path: "src/governed-fail.ts",
         searchAnchor: "unmodified",
         replacementText: "modified",
-      })
+        allowMultipleMatches: false,
+      }),
     ).rejects.toThrow(GovernedWamiRequiredError);
 
     // Target file remains 100% untouched
@@ -915,16 +1063,34 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     fs.writeFileSync(filePath, content, "utf8");
 
     const mockWorkspacePort: WorkspacePort = {
-      provisionWorkspace: async () => ({ workspaceId: "ws-reg", hostPath: workspaceRoot, runId: TEST_RUN_ID, containerMountPath: "/workspace", createdAt: "2026-11-12T10:00:00.000Z", maxWorkspaceBytes: 10485760 }),
-      resumeWorkspace: async () => ({ workspaceId: "ws-reg", hostPath: workspaceRoot, runId: TEST_RUN_ID, containerMountPath: "/workspace", createdAt: "2026-11-12T10:00:00.000Z", maxWorkspaceBytes: 10485760 }),
+      provisionWorkspace: async () => ({
+        workspaceId: "ws-reg",
+        hostPath: workspaceRoot,
+        runId: TEST_RUN_ID,
+        containerMountPath: "/workspace",
+        createdAt: "2026-11-12T10:00:00.000Z",
+        maxWorkspaceBytes: 10485760,
+      }),
+      resumeWorkspace: async () => ({
+        workspaceId: "ws-reg",
+        hostPath: workspaceRoot,
+        runId: TEST_RUN_ID,
+        containerMountPath: "/workspace",
+        createdAt: "2026-11-12T10:00:00.000Z",
+        maxWorkspaceBytes: 10485760,
+      }),
       resolvePath: async (_wsId, relPath) => path.join(workspaceRoot, relPath),
       disposeWorkspace: async () => {},
       cleanupOrphanedWorkspaces: async () => [],
     };
 
-    const registry = createWorkspaceToolAdapterRegistry(mockWorkspacePort, undefined, {
-      mutationStore: store,
-    });
+    const registry = createWorkspaceToolAdapterRegistry(
+      mockWorkspacePort,
+      undefined,
+      {
+        mutationStore: store,
+      },
+    );
 
     const editAdapter = registry.getAdapter("edit_file") as EditFileToolAdapter;
     expect(editAdapter).toBeDefined();
@@ -934,6 +1100,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       path: "src/registry.ts",
       searchAnchor: "counter = 0",
       replacementText: "counter = 1",
+      allowMultipleMatches: false,
     });
 
     expect(result.applied).toBe(true);
@@ -955,8 +1122,22 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
 
     const coordinator = new RunCoordinator(store);
     const mockWorkspacePort: WorkspacePort = {
-      provisionWorkspace: async () => ({ workspaceId: "ws-work", hostPath: workspaceRoot, runId: "run-worker-wire", containerMountPath: "/workspace", createdAt: "2026-11-12T10:00:00.000Z", maxWorkspaceBytes: 10485760 }),
-      resumeWorkspace: async () => ({ workspaceId: "ws-work", hostPath: workspaceRoot, runId: "run-worker-wire", containerMountPath: "/workspace", createdAt: "2026-11-12T10:00:00.000Z", maxWorkspaceBytes: 10485760 }),
+      provisionWorkspace: async () => ({
+        workspaceId: "ws-work",
+        hostPath: workspaceRoot,
+        runId: "run-worker-wire",
+        containerMountPath: "/workspace",
+        createdAt: "2026-11-12T10:00:00.000Z",
+        maxWorkspaceBytes: 10485760,
+      }),
+      resumeWorkspace: async () => ({
+        workspaceId: "ws-work",
+        hostPath: workspaceRoot,
+        runId: "run-worker-wire",
+        containerMountPath: "/workspace",
+        createdAt: "2026-11-12T10:00:00.000Z",
+        maxWorkspaceBytes: 10485760,
+      }),
       resolvePath: async (_wsId, relPath) => path.join(workspaceRoot, relPath),
       disposeWorkspace: async () => {},
       cleanupOrphanedWorkspaces: async () => [],
@@ -968,7 +1149,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     });
 
     const gateway = worker.gateway;
-    const adapter = gateway.adapters?.getAdapter("edit_file") as EditFileToolAdapter;
+    const adapter = gateway.adapters?.getAdapter(
+      "edit_file",
+    ) as EditFileToolAdapter;
     expect(adapter).toBeDefined();
 
     const context = createExecutionContext();
@@ -976,12 +1159,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       path: "src/worker-wire.ts",
       searchAnchor: "initial",
       replacementText: "wired",
+      allowMultipleMatches: false,
     });
 
     expect(result.applied).toBe(true);
-    expect(fs.readFileSync(filePath, "utf8")).toBe("export const mode = 'wired';\n");
+    expect(fs.readFileSync(filePath, "utf8")).toBe(
+      "export const mode = 'wired';\n",
+    );
 
-    const intent = store.getLatestIntentForPath(TEST_RUN_ID, "src/worker-wire.ts");
+    const intent = store.getLatestIntentForPath(
+      TEST_RUN_ID,
+      "src/worker-wire.ts",
+    );
     expect(intent).not.toBeNull();
     expect(intent?.lifecycleStatus).toBe("COMMITTED");
   });
@@ -1001,7 +1190,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       const res = store.transitionMutationStatus(params);
       if (params.toStatus === "APPLYING_MUTATION") {
         // Concurrently modify target file on disk right before rename
-        fs.writeFileSync(filePath, "line 1\nline 2 MODIFIED EXTERNALLY\n", "utf8");
+        fs.writeFileSync(
+          filePath,
+          "line 1\nline 2 MODIFIED EXTERNALLY\n",
+          "utf8",
+        );
       }
       return res;
     };
@@ -1019,7 +1212,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           workerId: TEST_WORKER_ID,
           workerLeaseId: TEST_LEASE_ID,
           store: proxyStore,
-        }
+        },
       );
     }).toThrow(PreRenameConflictError);
 
@@ -1044,7 +1237,10 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const customMutationId = "mut-post-verify-01";
 
     class CorruptedPlanEditor extends LineAnchoredEditor {
-      public override planEdit(rawInput: Record<string, unknown>, workspace: string) {
+      public override planEdit(
+        rawInput: Record<string, unknown>,
+        workspace: string,
+      ) {
         const plan = super.planEdit(rawInput, workspace);
         return {
           ...plan,
@@ -1068,7 +1264,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           workerLeaseId: TEST_LEASE_ID,
           store,
           mutationId: customMutationId,
-        }
+        },
       );
     }).toThrow(PostWriteVerificationError);
 
@@ -1105,7 +1301,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       store.recordIntent(intent);
       // Revoke lease immediately after recording intent
       store.transaction((tx) => {
-        (tx as any).db.prepare("UPDATE leases SET state = 'REVOKED' WHERE lease_id = ?").run(fenceLeaseId);
+        (tx as any).db
+          .prepare("UPDATE leases SET state = 'REVOKED' WHERE lease_id = ?")
+          .run(fenceLeaseId);
       });
     };
 
@@ -1122,7 +1320,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           workerId: TEST_WORKER_ID,
           workerLeaseId: fenceLeaseId,
           store: proxyStore,
-        }
+        },
       );
     }).toThrow(LeaseLostError);
 
@@ -1144,7 +1342,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       if (params.toStatus === "APPLYING_MUTATION") {
         // Expire lease immediately before APPLYING_MUTATION
         store.transaction((tx) => {
-          (tx as any).db.prepare("UPDATE leases SET expires_at = '2020-01-01T00:00:00.000Z' WHERE lease_id = ?").run(TEST_LEASE_ID);
+          (tx as any).db
+            .prepare(
+              "UPDATE leases SET expires_at = '2020-01-01T00:00:00.000Z' WHERE lease_id = ?",
+            )
+            .run(TEST_LEASE_ID);
         });
       }
       return store.transitionMutationStatus(params);
@@ -1164,13 +1366,17 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             workerId: TEST_WORKER_ID,
             workerLeaseId: TEST_LEASE_ID,
             store: proxyStore,
-          }
+          },
         );
       }).toThrow(LeaseExpiredError);
     } finally {
       // Restore active lease expiry
       store.transaction((tx) => {
-        (tx as any).db.prepare("UPDATE leases SET expires_at = '2099-01-01T00:00:00.000Z' WHERE lease_id = ?").run(TEST_LEASE_ID);
+        (tx as any).db
+          .prepare(
+            "UPDATE leases SET expires_at = '2099-01-01T00:00:00.000Z' WHERE lease_id = ?",
+          )
+          .run(TEST_LEASE_ID);
       });
     }
 
@@ -1211,7 +1417,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             releasedAt: null,
             state: "ACTIVE",
           });
-          (tx as any).db.prepare("UPDATE runs SET current_worker_id = 'other-worker', lease_id = 'other-lease' WHERE run_id = ?").run(TEST_RUN_ID);
+          (tx as any).db
+            .prepare(
+              "UPDATE runs SET current_worker_id = 'other-worker', lease_id = 'other-lease' WHERE run_id = ?",
+            )
+            .run(TEST_RUN_ID);
         });
       }
       return store.transitionMutationStatus(params);
@@ -1232,13 +1442,15 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             workerLeaseId: TEST_LEASE_ID,
             store: proxyStore,
             mutationId: customMutationId,
-          }
+          },
         );
       }).toThrow(LeaseLostError);
     } finally {
       // Restore worker on runs
       store.transaction((tx) => {
-        (tx as any).db.prepare("UPDATE runs SET current_worker_id = ? WHERE run_id = ?").run(TEST_WORKER_ID, TEST_RUN_ID);
+        (tx as any).db
+          .prepare("UPDATE runs SET current_worker_id = ? WHERE run_id = ?")
+          .run(TEST_WORKER_ID, TEST_RUN_ID);
       });
     }
 
@@ -1267,8 +1479,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       pathMutationVersion: 1,
       baseDigest: sha256("initial\n"),
       expectedResultingDigest: sha256("step1\n"),
-      snapshotRef: path.join(workspaceRoot, ".emerald", "snapshots", TEST_RUN_ID, `${mutRecorded}.snap`),
-      recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutRecorded, "RECORDED"),
+      snapshotRef: path.join(
+        workspaceRoot,
+        ".emerald",
+        "snapshots",
+        TEST_RUN_ID,
+        `${mutRecorded}.snap`,
+      ),
+      recoveryDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutRecorded,
+        "RECORDED",
+      ),
       lifecycleStatus: "RECORDED",
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1276,9 +1498,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
 
     expect(() => {
       editor.applyEdit(
-        { path: "src/unresolved.ts", searchAnchor: "initial", replacementText: "step2" },
+        {
+          path: "src/unresolved.ts",
+          searchAnchor: "initial",
+          replacementText: "step2",
+        },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(IncompletePriorMutationError);
 
@@ -1296,15 +1527,28 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "TEST",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutRecorded, "SNAPSHOT_WRITTEN"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutRecorded,
+        "SNAPSHOT_WRITTEN",
+      ),
       authorityContext: defaultWorkerAuthority,
     });
 
     expect(() => {
       editor.applyEdit(
-        { path: "src/unresolved.ts", searchAnchor: "initial", replacementText: "step2" },
+        {
+          path: "src/unresolved.ts",
+          searchAnchor: "initial",
+          replacementText: "step2",
+        },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(IncompletePriorMutationError);
 
@@ -1322,15 +1566,28 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "TEST",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutRecorded, "APPLYING_MUTATION"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutRecorded,
+        "APPLYING_MUTATION",
+      ),
       authorityContext: defaultWorkerAuthority,
     });
 
     expect(() => {
       editor.applyEdit(
-        { path: "src/unresolved.ts", searchAnchor: "initial", replacementText: "step2" },
+        {
+          path: "src/unresolved.ts",
+          searchAnchor: "initial",
+          replacementText: "step2",
+        },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(IncompletePriorMutationError);
 
@@ -1348,15 +1605,28 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "TEST",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutRecorded, "ROLLBACK_CONFLICT_LOST_UPDATE"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutRecorded,
+        "ROLLBACK_CONFLICT_LOST_UPDATE",
+      ),
       authorityContext: defaultSupervisorAuthority,
     });
 
     expect(() => {
       editor.applyEdit(
-        { path: "src/unresolved.ts", searchAnchor: "initial", replacementText: "step2" },
+        {
+          path: "src/unresolved.ts",
+          searchAnchor: "initial",
+          replacementText: "step2",
+        },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(IncompletePriorMutationError);
   });
@@ -1372,16 +1642,29 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     // Invalid runId with directory traversal
     expect(() => {
       editor.applyEdit(
-        { path: "src/contain.ts", searchAnchor: "clean", replacementText: "dirty" },
+        {
+          path: "src/contain.ts",
+          searchAnchor: "clean",
+          replacementText: "dirty",
+        },
         workspaceRoot,
-        { runId: "../../escaped-run", workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: "../../escaped-run",
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(SnapshotContainmentError);
 
     // Invalid mutationId with directory traversal
     expect(() => {
       editor.applyEdit(
-        { path: "src/contain.ts", searchAnchor: "clean", replacementText: "dirty" },
+        {
+          path: "src/contain.ts",
+          searchAnchor: "clean",
+          replacementText: "dirty",
+        },
         workspaceRoot,
         {
           runId: TEST_RUN_ID,
@@ -1389,14 +1672,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           workerLeaseId: TEST_LEASE_ID,
           store,
           mutationId: "mut/traversal/escape",
-        }
+        },
       );
     }).toThrow(SnapshotContainmentError);
 
     // Outside snapshot directory
     expect(() => {
       editor.applyEdit(
-        { path: "src/contain.ts", searchAnchor: "clean", replacementText: "dirty" },
+        {
+          path: "src/contain.ts",
+          searchAnchor: "clean",
+          replacementText: "dirty",
+        },
         workspaceRoot,
         {
           runId: TEST_RUN_ID,
@@ -1404,7 +1691,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           workerLeaseId: TEST_LEASE_ID,
           store,
           snapshotDir: path.resolve(tempDir, "outside-snapshots"),
-        }
+        },
       );
     }).toThrow(SnapshotContainmentError);
   });
@@ -1419,7 +1706,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     fs.writeFileSync(filePath, content, "utf8");
 
     const customMutationId = "mut-snap-fail-01";
-    const snapshotDir = path.resolve(workspaceRoot, ".emerald", "snapshots", TEST_RUN_ID);
+    const snapshotDir = path.resolve(
+      workspaceRoot,
+      ".emerald",
+      "snapshots",
+      TEST_RUN_ID,
+    );
     fs.mkdirSync(snapshotDir, { recursive: true });
 
     // Block snapshot atomic rename by pre-creating snapshotRef as a directory
@@ -1429,7 +1721,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     try {
       expect(() => {
         editor.applyEdit(
-          { path: "src/snap-fail.ts", searchAnchor: "never_modified", replacementText: "attempted" },
+          {
+            path: "src/snap-fail.ts",
+            searchAnchor: "never_modified",
+            replacementText: "attempted",
+          },
           workspaceRoot,
           {
             runId: TEST_RUN_ID,
@@ -1437,7 +1733,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             workerLeaseId: TEST_LEASE_ID,
             store,
             mutationId: customMutationId,
-          }
+          },
         );
       }).toThrow(SnapshotCreationError);
     } finally {
@@ -1478,7 +1774,8 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         path: "src/scen28.ts",
         searchAnchor: "10",
         replacementText: "20",
-      })
+        allowMultipleMatches: false,
+      }),
     ).rejects.toThrow(GovernedWamiRequiredError);
     expect(fs.readFileSync(filePath, "utf8")).toBe(content);
 
@@ -1493,7 +1790,8 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         path: "src/scen28.ts",
         searchAnchor: "10",
         replacementText: "20",
-      })
+        allowMultipleMatches: false,
+      }),
     ).rejects.toThrow(GovernedWamiRequiredError);
     expect(fs.readFileSync(filePath, "utf8")).toBe(content);
 
@@ -1508,7 +1806,8 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         path: "src/scen28.ts",
         searchAnchor: "10",
         replacementText: "20",
-      })
+        allowMultipleMatches: false,
+      }),
     ).rejects.toThrow(GovernedWamiRequiredError);
     expect(fs.readFileSync(filePath, "utf8")).toBe(content);
 
@@ -1523,7 +1822,8 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         path: "src/scen28.ts",
         searchAnchor: "10",
         replacementText: "20",
-      })
+        allowMultipleMatches: false,
+      }),
     ).rejects.toThrow(GovernedWamiRequiredError);
     expect(fs.readFileSync(filePath, "utf8")).toBe(content);
   });
@@ -1534,7 +1834,10 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
   it("Scenario 29: ProductionToolGateway enforces WAMI in governed mode and falls back in non-governed mode", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
 
     const testFence: CapabilityFence = {
       fenceId: TEST_LEASE_ID,
@@ -1584,10 +1887,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         workspacePath: workspaceRoot,
         missionContractHash: "hash-48af",
         governedBenchmarkRepairMode: true,
-      }
+      },
     );
     expect(resGovernedMissingStore.success).toBe(false);
-    expect(resGovernedMissingStore.error).toContain("Governed mutation requires WAMI");
+    expect(resGovernedMissingStore.error).toContain(
+      "Governed mutation requires WAMI",
+    );
     expect(fs.readFileSync(filePath, "utf8")).toBe("const x = 1;\n");
 
     // 29b: Governed mode with mutationStore executes WAMI lifecycle
@@ -1603,13 +1908,16 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         workspacePath: workspaceRoot,
         missionContractHash: "hash-48af",
         governedBenchmarkRepairMode: true,
-      }
+      },
     );
     expect(resGovernedSuccess.success).toBe(true);
     expect(fs.readFileSync(filePath, "utf8")).toBe("const x = 2;\n");
 
     // Verify intent in SQLite
-    const intent = store.getLatestIntentForPath(TEST_RUN_ID, "src/gateway-test.ts");
+    const intent = store.getLatestIntentForPath(
+      TEST_RUN_ID,
+      "src/gateway-test.ts",
+    );
     expect(intent).not.toBeNull();
     expect(intent?.lifecycleStatus).toBe("COMMITTED");
     expect(intent?.baseDigest).toBe(sha256("const x = 1;\n"));
@@ -1629,11 +1937,13 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         workspacePath: workspaceRoot,
         missionContractHash: "hash-48af",
         governedBenchmarkRepairMode: false,
-      }
+      },
     );
     expect(resLegacy.success).toBe(true);
     expect(fs.readFileSync(nonGovFilePath, "utf8")).toBe("let legacy = 200;\n");
-    expect(store.getLatestIntentForPath(TEST_RUN_ID, "src/legacy.ts")).toBeNull();
+    expect(
+      store.getLatestIntentForPath(TEST_RUN_ID, "src/legacy.ts"),
+    ).toBeNull();
   });
 
   // --------------------------------------------------------------------------
@@ -1642,25 +1952,40 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
   it("Scenario 30: ProductionRepairOrchestrator executes WAMI edits and persists mutation intents during repair", async () => {
     const repoDir = path.join(tempDir, "repair-repo");
     fs.mkdirSync(repoDir, { recursive: true });
+    // On Windows, PATH may expose a non-executable `git` shim; prefer the real executable.
+    const gitExecutable = resolveGitExecutable();
 
     // Initialize git repo for baseline capture
-    execFileSync("git", ["init"], { cwd: repoDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.name", "TestRunner"], { cwd: repoDir, stdio: "ignore" });
-    execFileSync("git", ["config", "user.email", "test@emerald.fabric"], { cwd: repoDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["init"], { cwd: repoDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["config", "user.name", "TestRunner"], {
+      cwd: repoDir,
+      stdio: "ignore",
+    });
+    execFileSync(
+      gitExecutable,
+      ["config", "user.email", "test@emerald.fabric"],
+      { cwd: repoDir, stdio: "ignore" },
+    );
 
     fs.writeFileSync(
       path.join(repoDir, "calc.js"),
       "function add(a, b) {\n  return a - b;\n}\nmodule.exports = { add };\n",
-      "utf8"
+      "utf8",
     );
     fs.writeFileSync(
       path.join(repoDir, "test.js"),
       "const { add } = require('./calc.js');\nconst assert = require('node:assert');\nassert.strictEqual(add(2, 3), 5);\nconsole.log('ALL_TESTS_PASSED');\n",
-      "utf8"
+      "utf8",
     );
 
-    execFileSync("git", ["add", "."], { cwd: repoDir, stdio: "ignore" });
-    execFileSync("git", ["commit", "-m", "Initial defect commit"], { cwd: repoDir, stdio: "ignore" });
+    execFileSync(gitExecutable, ["add", "."], {
+      cwd: repoDir,
+      stdio: "ignore",
+    });
+    execFileSync(gitExecutable, ["commit", "-m", "Initial defect commit"], {
+      cwd: repoDir,
+      stdio: "ignore",
+    });
 
     const prodConfig = createProductionConfig({ workspaceRoot: repoDir });
     const missionControl = new MissionControl();
@@ -1669,7 +1994,10 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
     const evidenceControl = new EvidenceControl();
     const verifier = new ProductionVerifier();
-    const recoveryService = new ProductionRecoveryService(runControl, fenceEnforcer);
+    const recoveryService = new ProductionRecoveryService(
+      runControl,
+      fenceEnforcer,
+    );
     const diagnosticEngine = new SourceDiagnosticEngine();
     const testLocalizer = new TestFailureLocalizer();
 
@@ -1686,7 +2014,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       testLocalizer,
       undefined,
       undefined,
-      store // Pass SQLite store as mutationStore
+      store, // Pass SQLite store as mutationStore
     );
 
     const mission = missionControl.createMission({
@@ -1710,22 +2038,37 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       },
     };
 
-    const outcome = await orchestrator.executeRepairSession(mission.missionId, mockModel, {
-      testCommand: { cmd: "node", args: ["test.js"] },
-      expectedFiles: ["calc.js"],
-    });
+    const outcome = await orchestrator.executeRepairSession(
+      mission.missionId,
+      mockModel,
+      {
+        testCommand: { cmd: "node", args: ["test.js"] },
+        expectedFiles: ["calc.js"],
+      },
+    );
 
     expect(outcome.session.classification).toBe("SOVEREIGN_VERIFIED_SUCCESS");
     expect(outcome.session.sovereignVerified).toBe(true);
-    expect(fs.readFileSync(path.join(repoDir, "calc.js"), "utf8")).toContain("return a + b;");
+    expect(fs.readFileSync(path.join(repoDir, "calc.js"), "utf8")).toContain(
+      "return a + b;",
+    );
 
     // Inspect the persisted mutation intent
-    const intent = store.getLatestIntentForPath(outcome.session.runId, "calc.js");
+    const intent = store.getLatestIntentForPath(
+      outcome.session.runId,
+      "calc.js",
+    );
     expect(intent).not.toBeNull();
     expect(intent?.lifecycleStatus).toBe("COMMITTED");
     expect(intent?.pathMutationVersion).toBe(1);
-    expect(intent?.baseDigest).toBe(sha256("function add(a, b) {\n  return a - b;\n}\nmodule.exports = { add };\n"));
-    expect(intent?.expectedResultingDigest).toBe(sha256(fs.readFileSync(path.join(repoDir, "calc.js"), "utf8")));
+    expect(intent?.baseDigest).toBe(
+      sha256(
+        "function add(a, b) {\n  return a - b;\n}\nmodule.exports = { add };\n",
+      ),
+    );
+    expect(intent?.expectedResultingDigest).toBe(
+      sha256(fs.readFileSync(path.join(repoDir, "calc.js"), "utf8")),
+    );
   });
 
   // --------------------------------------------------------------------------
@@ -1739,13 +2082,25 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
 
     // First edit: 100 -> 200
     const mut1 = editor.applyEdit(
-      { path: "src/rollback-cont.ts", searchAnchor: "return 100;", replacementText: "return 200;" },
+      {
+        path: "src/rollback-cont.ts",
+        searchAnchor: "return 100;",
+        replacementText: "return 200;",
+      },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+      },
     );
     expect(mut1.success).toBe(true);
 
-    const intent1 = store.getLatestIntentForPath(TEST_RUN_ID, "src/rollback-cont.ts")!;
+    const intent1 = store.getLatestIntentForPath(
+      TEST_RUN_ID,
+      "src/rollback-cont.ts",
+    )!;
     expect(intent1.lifecycleStatus).toBe("COMMITTED");
 
     // Simulate rollback: restore disk to baselineContent (D_0) and transition intent1 to ROLLED_BACK
@@ -1763,20 +2118,38 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "SUPERVISOR",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, intent1.mutationId, "ROLLED_BACK"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        intent1.mutationId,
+        "ROLLED_BACK",
+      ),
       authorityContext: defaultSupervisorAuthority,
     });
 
     // 31a: Disk matches baseDigest (D_0) -> subsequent edit succeeds and increments version to 2
     const mut2 = editor.applyEdit(
-      { path: "src/rollback-cont.ts", searchAnchor: "return 100;", replacementText: "return 300;" },
+      {
+        path: "src/rollback-cont.ts",
+        searchAnchor: "return 100;",
+        replacementText: "return 300;",
+      },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+      },
     );
     expect(mut2.success).toBe(true);
-    expect(fs.readFileSync(filePath, "utf8")).toBe("export function value() { return 300; }\n");
+    expect(fs.readFileSync(filePath, "utf8")).toBe(
+      "export function value() { return 300; }\n",
+    );
 
-    const intent2 = store.getLatestIntentForPath(TEST_RUN_ID, "src/rollback-cont.ts")!;
+    const intent2 = store.getLatestIntentForPath(
+      TEST_RUN_ID,
+      "src/rollback-cont.ts",
+    )!;
     expect(intent2.lifecycleStatus).toBe("COMMITTED");
     expect(intent2.pathMutationVersion).toBe(2);
     expect(intent2.parentMutationId).toBe(intent1.mutationId);
@@ -1796,7 +2169,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "SUPERVISOR",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, intent2.mutationId, "ROLLED_BACK"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        intent2.mutationId,
+        "ROLLED_BACK",
+      ),
       authorityContext: defaultSupervisorAuthority,
     });
 
@@ -1804,9 +2181,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     fs.writeFileSync(filePath, "corrupted content\n", "utf8");
     expect(() => {
       editor.applyEdit(
-        { path: "src/rollback-cont.ts", searchAnchor: "corrupted", replacementText: "fixed" },
+        {
+          path: "src/rollback-cont.ts",
+          searchAnchor: "corrupted",
+          replacementText: "fixed",
+        },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(DigestMismatchError);
 
@@ -1834,8 +2220,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       pathMutationVersion: 1,
       baseDigest: sha256(baselineContent),
       expectedResultingDigest: sha256("let mode = 'aborted';\n"),
-      snapshotRef: path.join(workspaceRoot, ".emerald", "snapshots", TEST_RUN_ID, `${mutId1}.snap`),
-      recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId1, "RECORDED"),
+      snapshotRef: path.join(
+        workspaceRoot,
+        ".emerald",
+        "snapshots",
+        TEST_RUN_ID,
+        `${mutId1}.snap`,
+      ),
+      recoveryDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutId1,
+        "RECORDED",
+      ),
       lifecycleStatus: "RECORDED",
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1854,19 +2250,35 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "SUPERVISOR",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId1, "ABORTED_UNMUTATED"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutId1,
+        "ABORTED_UNMUTATED",
+      ),
       authorityContext: defaultSupervisorAuthority,
     });
 
     // 32a: Disk is still at baseDigest -> edit succeeds, version becomes 2, parent is mutId1
     const res1 = editor.applyEdit(
-      { path: "src/abort-cont.ts", searchAnchor: "normal", replacementText: "safe" },
+      {
+        path: "src/abort-cont.ts",
+        searchAnchor: "normal",
+        replacementText: "safe",
+      },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+      },
     );
     expect(res1.success).toBe(true);
 
-    const intent2 = store.getLatestIntentForPath(TEST_RUN_ID, "src/abort-cont.ts")!;
+    const intent2 = store.getLatestIntentForPath(
+      TEST_RUN_ID,
+      "src/abort-cont.ts",
+    )!;
     expect(intent2.lifecycleStatus).toBe("COMMITTED");
     expect(intent2.pathMutationVersion).toBe(2);
     expect(intent2.parentMutationId).toBe(mutId1);
@@ -1883,8 +2295,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       pathMutationVersion: 1,
       baseDigest: sha256("original\n"),
       expectedResultingDigest: sha256("attempted\n"),
-      snapshotRef: path.join(workspaceRoot, ".emerald", "snapshots", TEST_RUN_ID, `${mutId3}.snap`),
-      recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId3, "RECORDED"),
+      snapshotRef: path.join(
+        workspaceRoot,
+        ".emerald",
+        "snapshots",
+        TEST_RUN_ID,
+        `${mutId3}.snap`,
+      ),
+      recoveryDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutId3,
+        "RECORDED",
+      ),
       lifecycleStatus: "RECORDED",
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1903,18 +2325,35 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "SUPERVISOR",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId3, "ABORTED_UNMUTATED"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        mutId3,
+        "ABORTED_UNMUTATED",
+      ),
       authorityContext: defaultSupervisorAuthority,
     });
 
     // Write different content to disk
-    fs.writeFileSync(path.join(workspaceRoot, "src", "abort-tamper.ts"), "tampered\n", "utf8");
+    fs.writeFileSync(
+      path.join(workspaceRoot, "src", "abort-tamper.ts"),
+      "tampered\n",
+      "utf8",
+    );
 
     expect(() => {
       editor.applyEdit(
-        { path: "src/abort-tamper.ts", searchAnchor: "tampered", replacementText: "new" },
+        {
+          path: "src/abort-tamper.ts",
+          searchAnchor: "tampered",
+          replacementText: "new",
+        },
         workspaceRoot,
-        { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+        {
+          runId: TEST_RUN_ID,
+          workerId: TEST_WORKER_ID,
+          workerLeaseId: TEST_LEASE_ID,
+          store,
+        },
       );
     }).toThrow(DigestMismatchError);
   });
@@ -1991,7 +2430,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         baseDigest: sha256("a"),
         expectedResultingDigest: sha256("b"),
         snapshotRef: "ref",
-        recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, "mut-wrong-run-lease", "RECORDED"),
+        recoveryDedupToken: computeRecoveryDedupToken(
+          TEST_RUN_ID,
+          "mut-wrong-run-lease",
+          "RECORDED",
+        ),
         lifecycleStatus: "RECORDED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2000,7 +2443,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
 
     // 33b: Stale worker on run
     store.transaction((tx) => {
-      (tx as any).db.prepare("UPDATE runs SET current_worker_id = ? WHERE run_id = ?").run(OTHER_WORKER_ID, TEST_RUN_ID);
+      (tx as any).db
+        .prepare("UPDATE runs SET current_worker_id = ? WHERE run_id = ?")
+        .run(OTHER_WORKER_ID, TEST_RUN_ID);
     });
     try {
       expect(() => {
@@ -2015,7 +2460,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           baseDigest: sha256("a"),
           expectedResultingDigest: sha256("b"),
           snapshotRef: "ref",
-          recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, "mut-stale-worker", "RECORDED"),
+          recoveryDedupToken: computeRecoveryDedupToken(
+            TEST_RUN_ID,
+            "mut-stale-worker",
+            "RECORDED",
+          ),
           lifecycleStatus: "RECORDED",
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -2024,13 +2473,17 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     } finally {
       // Restore worker
       store.transaction((tx) => {
-        (tx as any).db.prepare("UPDATE runs SET current_worker_id = ? WHERE run_id = ?").run(TEST_WORKER_ID, TEST_RUN_ID);
+        (tx as any).db
+          .prepare("UPDATE runs SET current_worker_id = ? WHERE run_id = ?")
+          .run(TEST_WORKER_ID, TEST_RUN_ID);
       });
     }
 
     // 33c: Expired lease
     store.transaction((tx) => {
-      (tx as any).db.prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?").run(TIMED_OUT_LEASE_ID, TEST_RUN_ID);
+      (tx as any).db
+        .prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?")
+        .run(TIMED_OUT_LEASE_ID, TEST_RUN_ID);
     });
     try {
       expect(() => {
@@ -2045,7 +2498,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           baseDigest: sha256("a"),
           expectedResultingDigest: sha256("b"),
           snapshotRef: "ref",
-          recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, "mut-expired-lease", "RECORDED"),
+          recoveryDedupToken: computeRecoveryDedupToken(
+            TEST_RUN_ID,
+            "mut-expired-lease",
+            "RECORDED",
+          ),
           lifecycleStatus: "RECORDED",
           createdAt: Date.now(),
           updatedAt: Date.now(),
@@ -2053,7 +2510,9 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       }).toThrow(LeaseExpiredError);
     } finally {
       store.transaction((tx) => {
-        (tx as any).db.prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?").run(TEST_LEASE_ID, TEST_RUN_ID);
+        (tx as any).db
+          .prepare("UPDATE runs SET lease_id = ? WHERE run_id = ?")
+          .run(TEST_LEASE_ID, TEST_RUN_ID);
       });
     }
 
@@ -2069,7 +2528,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       baseDigest: sha256("a"),
       expectedResultingDigest: sha256("b"),
       snapshotRef: "ref",
-      recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, "mut-valid-triad", "RECORDED"),
+      recoveryDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        "mut-valid-triad",
+        "RECORDED",
+      ),
       lifecycleStatus: "RECORDED",
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -2083,7 +2546,10 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
   it("Scenario 34: ProductionToolGateway fails closed with GovernedWamiRequiredError when context fields are empty", async () => {
     const fenceEnforcer = new CapabilityFenceEnforcer();
     const crossGateway = new CrossHarnessGateway(fenceEnforcer);
-    const governance = new ProductionGovernanceFacade(fenceEnforcer, crossGateway);
+    const governance = new ProductionGovernanceFacade(
+      fenceEnforcer,
+      crossGateway,
+    );
 
     const testFence: CapabilityFence = {
       fenceId: TEST_LEASE_ID,
@@ -2125,7 +2591,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     // 34a: Missing runId
     const resNoRun = await gateway.executeTool(
       "edit_file_anchor",
-      { path: "src/gateway-fields.ts", searchAnchor: "true", replacementText: "false" },
+      {
+        path: "src/gateway-fields.ts",
+        searchAnchor: "true",
+        replacementText: "false",
+      },
       {
         runId: "",
         subjectId: TEST_WORKER_ID,
@@ -2134,7 +2604,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         workspacePath: workspaceRoot,
         missionContractHash: "hash-48af",
         governedBenchmarkRepairMode: true,
-      }
+      },
     );
     expect(resNoRun.success).toBe(false);
     expect(resNoRun.error).toContain("Governed mutation requires WAMI");
@@ -2143,7 +2613,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     // 34b: Missing subjectId
     const resNoSubject = await gateway.executeTool(
       "edit_file_anchor",
-      { path: "src/gateway-fields.ts", searchAnchor: "true", replacementText: "false" },
+      {
+        path: "src/gateway-fields.ts",
+        searchAnchor: "true",
+        replacementText: "false",
+      },
       {
         runId: TEST_RUN_ID,
         subjectId: "",
@@ -2152,7 +2626,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         workspacePath: workspaceRoot,
         missionContractHash: "hash-48af",
         governedBenchmarkRepairMode: true,
-      }
+      },
     );
     expect(resNoSubject.success).toBe(false);
     expect(resNoSubject.error).toContain("Governed mutation requires WAMI");
@@ -2161,7 +2635,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     // 34c: Missing fenceId
     const resNoFence = await gateway.executeTool(
       "edit_file_anchor",
-      { path: "src/gateway-fields.ts", searchAnchor: "true", replacementText: "false" },
+      {
+        path: "src/gateway-fields.ts",
+        searchAnchor: "true",
+        replacementText: "false",
+      },
       {
         runId: TEST_RUN_ID,
         subjectId: TEST_WORKER_ID,
@@ -2170,16 +2648,22 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         workspacePath: workspaceRoot,
         missionContractHash: "hash-48af",
         governedBenchmarkRepairMode: true,
-      }
+      },
     );
     expect(resNoFence.success).toBe(false);
-    expect(resNoFence.error).toMatch(/(Governed mutation requires WAMI|Governance denial)/);
+    expect(resNoFence.error).toMatch(
+      /(Governed mutation requires WAMI|Governance denial)/,
+    );
     expect(fs.readFileSync(filePath, "utf8")).toBe(content);
 
     // 34d: Missing workspacePath
     const resNoWs = await gateway.executeTool(
       "edit_file_anchor",
-      { path: "src/gateway-fields.ts", searchAnchor: "true", replacementText: "false" },
+      {
+        path: "src/gateway-fields.ts",
+        searchAnchor: "true",
+        replacementText: "false",
+      },
       {
         runId: TEST_RUN_ID,
         subjectId: TEST_WORKER_ID,
@@ -2188,7 +2672,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         workspacePath: "",
         missionContractHash: "hash-48af",
         governedBenchmarkRepairMode: true,
-      }
+      },
     );
     expect(resNoWs.success).toBe(false);
     expect(resNoWs.error).toContain("Governed mutation requires WAMI");
@@ -2208,7 +2692,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const r1 = editor.applyEdit(
       { path: "src/chain.ts", searchAnchor: "0", replacementText: "1" },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+      },
     );
     expect(r1.success).toBe(true);
     const i1 = store.getLatestIntentForPath(TEST_RUN_ID, "src/chain.ts")!;
@@ -2221,7 +2710,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const r2 = editor.applyEdit(
       { path: "src/chain.ts", searchAnchor: "1", replacementText: "2" },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+      },
     );
     expect(r2.success).toBe(true);
     const i2 = store.getLatestIntentForPath(TEST_RUN_ID, "src/chain.ts")!;
@@ -2245,7 +2739,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         producer: "SUPERVISOR",
         payload: {},
       },
-      nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, i2.mutationId, "ROLLED_BACK"),
+      nextDedupToken: computeRecoveryDedupToken(
+        TEST_RUN_ID,
+        i2.mutationId,
+        "ROLLED_BACK",
+      ),
       authorityContext: defaultSupervisorAuthority,
     });
 
@@ -2253,7 +2751,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const r3 = editor.applyEdit(
       { path: "src/chain.ts", searchAnchor: "1", replacementText: "3" },
       workspaceRoot,
-      { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+      {
+        runId: TEST_RUN_ID,
+        workerId: TEST_WORKER_ID,
+        workerLeaseId: TEST_LEASE_ID,
+        store,
+      },
     );
     expect(r3.success).toBe(true);
     const i3 = store.getLatestIntentForPath(TEST_RUN_ID, "src/chain.ts")!;
@@ -2290,8 +2793,18 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         pathMutationVersion: 1,
         baseDigest: sha256("data = 1;\n"),
         expectedResultingDigest: sha256("data = 2;\n"),
-        snapshotRef: path.join(workspaceRoot, ".emerald", "snapshots", TEST_RUN_ID, `${mutId}.snap`),
-        recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId, "RECORDED"),
+        snapshotRef: path.join(
+          workspaceRoot,
+          ".emerald",
+          "snapshots",
+          TEST_RUN_ID,
+          `${mutId}.snap`,
+        ),
+        recoveryDedupToken: computeRecoveryDedupToken(
+          TEST_RUN_ID,
+          mutId,
+          "RECORDED",
+        ),
         lifecycleStatus: "RECORDED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2311,7 +2824,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           producer: "TEST",
           payload: {},
         },
-        nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId, "SNAPSHOT_WRITTEN"),
+        nextDedupToken: computeRecoveryDedupToken(
+          TEST_RUN_ID,
+          mutId,
+          "SNAPSHOT_WRITTEN",
+        ),
         authorityContext: defaultWorkerAuthority,
       });
 
@@ -2328,7 +2845,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           producer: "TEST",
           payload: {},
         },
-        nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId, "APPLYING_MUTATION"),
+        nextDedupToken: computeRecoveryDedupToken(
+          TEST_RUN_ID,
+          mutId,
+          "APPLYING_MUTATION",
+        ),
         authorityContext: defaultWorkerAuthority,
       });
 
@@ -2345,7 +2866,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           producer: "SUPERVISOR",
           payload: {},
         },
-        nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId, "ROLLING_BACK"),
+        nextDedupToken: computeRecoveryDedupToken(
+          TEST_RUN_ID,
+          mutId,
+          "ROLLING_BACK",
+        ),
         authorityContext: defaultSupervisorAuthority,
       });
 
@@ -2363,16 +2888,29 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
           producer: "SUPERVISOR",
           payload: { reason: conflictState },
         },
-        nextDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, mutId, conflictState),
+        nextDedupToken: computeRecoveryDedupToken(
+          TEST_RUN_ID,
+          mutId,
+          conflictState,
+        ),
         authorityContext: defaultSupervisorAuthority,
       });
 
       // Verify subsequent edit throws IncompletePriorMutationError
       expect(() => {
         editor.applyEdit(
-          { path: relPath, searchAnchor: "data = 1;", replacementText: "data = 3;" },
+          {
+            path: relPath,
+            searchAnchor: "data = 1;",
+            replacementText: "data = 3;",
+          },
           workspaceRoot,
-          { runId: TEST_RUN_ID, workerId: TEST_WORKER_ID, workerLeaseId: TEST_LEASE_ID, store }
+          {
+            runId: TEST_RUN_ID,
+            workerId: TEST_WORKER_ID,
+            workerLeaseId: TEST_LEASE_ID,
+            store,
+          },
         );
       }).toThrow(IncompletePriorMutationError);
 
@@ -2398,7 +2936,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         baseDigest: sha256("x"),
         expectedResultingDigest: sha256("y"),
         snapshotRef: "ref",
-        recoveryDedupToken: computeRecoveryDedupToken("run-does-not-exist", "mut-ghost-run", "RECORDED"),
+        recoveryDedupToken: computeRecoveryDedupToken(
+          "run-does-not-exist",
+          "mut-ghost-run",
+          "RECORDED",
+        ),
         lifecycleStatus: "RECORDED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2432,7 +2974,11 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
         baseDigest: sha256("x"),
         expectedResultingDigest: sha256("y"),
         snapshotRef: "ref",
-        recoveryDedupToken: computeRecoveryDedupToken(TEST_RUN_ID, "mut-released-lease", "RECORDED"),
+        recoveryDedupToken: computeRecoveryDedupToken(
+          TEST_RUN_ID,
+          "mut-released-lease",
+          "RECORDED",
+        ),
         lifecycleStatus: "RECORDED",
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -2450,7 +2996,12 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
     const originalContent = "export const flag = false;\n";
     fs.writeFileSync(filePath, originalContent, "utf8");
 
-    const snapshotDir = path.resolve(workspaceRoot, ".emerald", "snapshots", TEST_RUN_ID);
+    const snapshotDir = path.resolve(
+      workspaceRoot,
+      ".emerald",
+      "snapshots",
+      TEST_RUN_ID,
+    );
     const getSnapshotFiles = () => {
       if (!fs.existsSync(snapshotDir)) return [];
       return fs.readdirSync(snapshotDir);
@@ -2465,7 +3016,10 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
 
     for (const testCase of invalidWorkerIds) {
       const snapshotsBefore = getSnapshotFiles();
-      const intentsBefore = store.getIntentsForPath(TEST_RUN_ID, "src/auth-editor-fail.ts");
+      const intentsBefore = store.getIntentsForPath(
+        TEST_RUN_ID,
+        "src/auth-editor-fail.ts",
+      );
 
       expect(() => {
         editor.applyEdit(
@@ -2481,7 +3035,7 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
             workerLeaseId: TEST_LEASE_ID,
             store,
             mutationId: `mut-invalid-worker-${testCase.label.replace(/\s+/g, "-")}`,
-          }
+          },
         );
       }).toThrow(MissingMutationAuthorityError);
 
@@ -2493,7 +3047,10 @@ describe("Phase 48AF: Editor Integration & Pre-Mutation Intent", () => {
       expect(snapshotsAfter).toEqual(snapshotsBefore);
 
       // Verify zero new mutation intents persisted
-      const intentsAfter = store.getIntentsForPath(TEST_RUN_ID, "src/auth-editor-fail.ts");
+      const intentsAfter = store.getIntentsForPath(
+        TEST_RUN_ID,
+        "src/auth-editor-fail.ts",
+      );
       expect(intentsAfter.length).toBe(intentsBefore.length);
     }
   });

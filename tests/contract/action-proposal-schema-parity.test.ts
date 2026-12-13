@@ -36,7 +36,7 @@ import {
   ProposalValidator,
 } from "../../src/application/proposal-validator.js";
 import {
-  computeContextHash,
+  
   ContextSnapshot,
   DEFAULT_CONTEXT_BUDGET,
   Observation,

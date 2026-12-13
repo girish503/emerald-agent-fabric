@@ -166,8 +166,9 @@ describe("RecoverySweeper", () => {
       let concurrent = 0;
       let maxConcurrent = 0;
       const supervisor = {
-        getClock: () => clock,
-        scanAndRecover: async () => {
+              getClock: () => clock,
+              getSupervisorId: () => "supervisor-test",
+              scanAndRecover: async () => {
           concurrent++;
           maxConcurrent = Math.max(maxConcurrent, concurrent);
           sweeps++;
@@ -208,8 +209,9 @@ describe("RecoverySweeper", () => {
       const errors: unknown[] = [];
       const s = new RecoverySweeper({
         supervisor: {
-          getClock: () => clock,
-          scanAndRecover: async () => {
+                  getClock: () => clock,
+                  getSupervisorId: () => "supervisor-test",
+                  scanAndRecover: async () => {
             calls++;
             if (calls === 1) throw new Error("boom");
             return { scannedCount: 0, recoveredCount: 0, unverifiedCount: 0, skippedCount: 0, failedCount: 0, outcomes: [] };

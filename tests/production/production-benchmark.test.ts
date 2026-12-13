@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as fs from "node:fs";
+import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { BenchmarkManifestLoader } from "../../src/production/benchmark/benchmark-manifest.js";
@@ -94,6 +95,26 @@ describe("Production Benchmark Suite (v0.1)", () => {
         expect(infeasibleModels.some((m) => m.modelName.includes("14b") || m.modelName.includes("32b"))).toBe(true);
       }
     });
+
+    it("2.3 returns diagnostics instead of hanging when the Ollama endpoint is stalled", async () => {
+      // A server that accepts connections but never replies simulates a stalled Ollama.
+      const server = http.createServer(() => {
+        // Intentionally no response.
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const port = (server.address() as { port: number }).port;
+
+      try {
+        const doctor = new BenchmarkDoctor(`http://127.0.0.1:${port}`);
+        const diag = await doctor.runDiagnostics();
+        const ollama = diag.components.find((c) => c.component.includes("Ollama"));
+        expect(ollama?.status).toBe("UNAVAILABLE");
+        expect(diag.system.hostRamTotalMb).toBeGreaterThan(0);
+        expect(diag.system.cpuCores).toBeGreaterThan(0);
+      } finally {
+        server.close();
+      }
+    }, 60_000);
   });
 
   // ============================================================================

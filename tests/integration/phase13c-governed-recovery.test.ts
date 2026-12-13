@@ -298,6 +298,7 @@ describe("Phase 13C — Governed Recovery After Rejected Completion", () => {
       proposalValidator,
       toolRegistry: staticToolRegistry,
       clock,
+      enableGovernedVerificationStage: false,
     });
   });
 

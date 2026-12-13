@@ -18,12 +18,12 @@ import {
 import {
   ImmutableAuthorityEnvelope,
   ResourceAllocation,
-  ZERO_ALLOCATION,
-  addAllocations,
+  
+  
   computeAllocationDigest,
   computeAuthorityEnvelopeDigest,
   isWithinCeiling,
-  subtractAllocations,
+  
   validateResourceAllocation,
 } from "../../src/domain/resource-allocation.js";
 import {
@@ -33,7 +33,7 @@ import {
   computeRequestDigest,
 } from "../../src/domain/resource-renegotiation.js";
 import {
-  SharedResourcePool,
+  
   allocateFromPool,
   calculatePoolPressureLevel,
   createSharedResourcePool,
@@ -41,7 +41,7 @@ import {
 } from "../../src/domain/shared-resource-pool.js";
 import {
   HierarchicalCeilings,
-  applyContractAllocationUpdate,
+  
   calculateEffectiveResourceLimit,
   validateImmutableEnvelopeIntegrity,
 } from "../../src/application/dynamic-resource-contract.js";
@@ -52,7 +52,7 @@ import {
   ResourceNegotiationPolicy,
 } from "../../src/application/resource-negotiation-policy.js";
 import {
-  appendProvenanceEntry,
+  
   computeProvenanceMerkleRoot,
   verifyProvenanceIntegrity,
 } from "../../src/application/resource-negotiation-provenance.js";

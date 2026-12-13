@@ -24,10 +24,10 @@ import { sha256Hex } from "../../src/domain/canonical-hash.js";
 import {
   ALL_FORBIDDEN_CAPABILITIES,
   ALL_POSITIVE_CAPABILITIES,
-  CAPABILITY_FENCING_INVARIANTS,
+  
   CapabilityFence,
   CapabilityScope,
-  ForbiddenCapability,
+  
   PositiveCapability,
   SECURITY_CONTROLS_PHASE99,
   computeCapabilityDenialHash,
@@ -1398,7 +1398,7 @@ describe("Phase 99: Governed Autonomous Multi-Agent Capability Fencing", () => {
       const parent = createTestFence("fence-rw1", "p", "lead", "h", ["READ_WORKSPACE"]);
       enforcer.registerFence(parent);
       // Attempting to cast or pass WRITE_REPOSITORY into positive capabilities
-      const invalidCaps = ["READ_WORKSPACE", "WRITE_REPOSITORY" as unknown as PositiveCapability];
+      const invalidCaps: PositiveCapability[] = ["READ_WORKSPACE", "WRITE_REPOSITORY" as unknown as PositiveCapability];
       const res = enforcer.delegateCapability("fence-rw1", "c", "worker", "h", invalidCaps, defaultScope, 1000);
       expect(res.success).toBe(false);
       expect(res.controlId).toBe("N697");

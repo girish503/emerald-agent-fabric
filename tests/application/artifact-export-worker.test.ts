@@ -23,6 +23,7 @@ import {
   type WorkerHostOptions,
 } from "../../src/application/worker-host.js";
 import { EmeraldCli } from "../../src/cli/emerald-cli.js";
+import { resolveGitPath } from "../../src/adapters/workspace/git-artifact-exporter.js";
 import {
   AgentBrainPort,
   AgentBrainRequest,
@@ -179,8 +180,8 @@ describe("Milestone 3.1A — artifact export via the durable worker path", () =>
     fs.cpSync(repo, replay, { recursive: true });
     for (const secret of [".env"]) fs.rmSync(path.join(replay, secret), { force: true });
     execFileSync(
-      "git",
-      ["-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", path.join(artifactRoot, runId, "attempt-1", "patch.diff")],
+          resolveGitPath(),
+          ["-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", path.join(artifactRoot, runId, "attempt-1", "patch.diff")],
       { cwd: replay, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }
     );
     expect(fs.readFileSync(path.join(replay, "src", "index.js"), "utf8")).toBe("module.exports = 2;\n");

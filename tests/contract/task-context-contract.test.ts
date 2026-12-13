@@ -114,8 +114,10 @@ describe("Phase 45B — Task-Context Contract & Progression Guidance", () => {
     expect(userMessage).toContain("Regression test 'node test/p2p.test.js' must pass with exit code 0.");
 
     // 3. Structured Output Schema Conformance
-    expect(capturedBody.format).toBeDefined();
-    expect(capturedBody.format.anyOf.length).toBe(7);
+        expect(capturedBody.format).toBeDefined();
+        // The proposal schema is a discriminated union: one GOAL_REACHED branch plus one per
+        // tool action (8 total). This is the same static schema the localized-editing suite pins.
+        expect(capturedBody.format.anyOf.length).toBe(8);
   });
 
   it("preserves grounded defect, target file, and verification commands for EAF-BM-02 and EAF-BM-03", async () => {

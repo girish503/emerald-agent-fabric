@@ -46,6 +46,7 @@ import {
 import { RunCommandOutput } from "../../src/domain/tool-schemas.js";
 import { createMockGitRepository } from "../adapters/tools/git-test-helper.js";
 import { createAndActivateContract } from "../application/test-helpers.js";
+import { createVerificationSpec } from "../../src/domain/verification.js";
 
 // ============================================================================
 // Historical Artifact Protection Hashes
@@ -293,6 +294,7 @@ describe("Phase 13 — Governed Real Coding Repair Loop Integration", () => {
       proposalValidator,
       toolRegistry: staticToolRegistry,
       clock,
+      enableGovernedVerificationStage: false,
     });
   });
 
@@ -327,6 +329,18 @@ describe("Phase 13 — Governed Real Coding Repair Loop Integration", () => {
       timeoutMs: 120_000,
       maxOutputBytes: 1048576,
       maxAttempts: 5,
+      verificationSpecs: [
+        createVerificationSpec({
+          specId: "verify-calculator-tests",
+          ruleKind: "EXIT_CODE_ZERO",
+          expectedValue: {
+            toolName: "run_command",
+            argv: ["node", "test/calculator.test.js"],
+            requireMutation: true,
+            requireDiff: false,
+          },
+        }),
+      ],
     });
 
     const { run } = coordinator.createRun({ taskId: task.taskId });
@@ -709,7 +723,14 @@ describe("Phase 13 — Governed Real Coding Repair Loop Integration", () => {
       budget: { ...DEFAULT_STEP_CONTROLLER_BUDGET, maxSteps: 2 },
     });
 
-    expect(result.terminalReason).toBe("COMPLETED");
+    // The model's claim must not override the physical failing test; the gate rejects it.
+    expect(result.terminalReason).not.toBe("COMPLETED");
+    const goalStep = result.transcript.find((t) => t.finishReason === "GOAL_REACHED");
+    expect(goalStep?.proposalValid).toBe(false);
+    expect(goalStep?.proposalRejectionReason).toBe("UNVERIFIED_COMPLETION_CLAIM");
+
+    const events = store.getEventsForRun(run.runId);
+    expect(events.some((e) => e.eventType === "verification.rejected")).toBe(true);
 
     // The recorded physical evidence remains exitCode 1
     const actions = store.getActionsForRun(run.runId);

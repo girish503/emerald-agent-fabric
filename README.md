@@ -220,8 +220,10 @@ All six scenarios ran against the Fastify HTTP server (`http://127.0.0.1:3000`),
 ### Verified Build and TypeScript Quality Gate (`v0.3.0`)
 
 ```bash
-npm run build                        # tsc -p tsconfig.build.json -> exit 0, 0 diagnostics
-node scripts/ci/check-tsc-baseline.js # 287 baseline, 255 current, 0 new, 32 resolved
+npm run build                        # tsc -p tsconfig.build.json -> exit 0, all 355 production modules
+npm run typecheck                    # production sources: 0 errors, no baseline
+npm run test:smoke                   # fast gate: domain, evidence, frontend, kernel, CLI
+npm run guardrail:check              # valid trace: 7/7, exit 0
 ```
 
 ### Benchmark CLI Commands
@@ -385,8 +387,9 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for architectural boundaries and check 
 
 ```bash
 npm run build
-node scripts/ci/check-tsc-baseline.js
-npm test
+npm run typecheck
+npm run test:smoke
+npm run guardrail:check
 ```
 
 Licensed under the [MIT License](./LICENSE).

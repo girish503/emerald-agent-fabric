@@ -677,15 +677,15 @@ describe("ADR-0043: Secure REST Verification Specification Contract & Propagatio
     brain.queue(() => ({ finishReason: "GOAL_REACHED" }));
 
     const result = await controller.runStepLoop({
-      runId: submitted.runId,
-      workerId,
-      leaseId: claim.lease.leaseId,
-      workspace,
-      budget: { maxProposalRejections: 3 },
-    });
+          runId: submitted.runId,
+          workerId,
+          leaseId: claim.lease.leaseId,
+          workspace,
+          budget: { maxProposalRejections: 3 },
+        });
 
-    // The run successfully completed after rejecting the unauthorized proposal
-    expect(result.terminalReason).toBe("COMPLETED");
+        // The run successfully completed after rejecting the unauthorized proposal
+        expect(result.terminalReason).toBe("COMPLETED");
 
     // Verify rejection event was recorded for the unauthorized proposal
     const events = store.getEventsForRun(submitted.runId);

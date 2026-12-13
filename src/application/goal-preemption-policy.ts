@@ -12,8 +12,6 @@
 
 import {
   GoalPriority,
-  GoalPriorityClass,
-  PRIORITY_CLASS_WEIGHTS,
   SECURITY_CONTROLS_PHASE96,
   GOAL_PRIORITY_INVARIANTS,
   Phase96SecurityControlKey,

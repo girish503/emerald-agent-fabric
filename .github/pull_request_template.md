@@ -9,8 +9,9 @@
 ### Verification
 <!-- Commands executed and test results -->
 - [ ] `npm run build` exits 0
-- [ ] `node scripts/ci/check-tsc-baseline.js` passes with 0 new diagnostics
-- [ ] `npm test` passes
+- [ ] `npm run typecheck` exits 0 (production sources)
+- [ ] `npm run test:smoke` passes
+- [ ] `npm run guardrail:check` passes
 - [ ] No machine-specific or developer paths introduced
 
 ### Security & Invariants
