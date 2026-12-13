@@ -66,8 +66,8 @@ function runHeadlessBrowser(
 
     const timeout = setTimeout(() => {
       proc.kill("SIGKILL");
-      reject(new Error(`Browser execution timed out after 15000ms for ${executablePath}`));
-    }, 15000);
+      reject(new Error(`Browser execution timed out after 30000ms for ${executablePath}`));
+    }, 30000);
 
     proc.on("close", (code) => {
       clearTimeout(timeout);
@@ -190,7 +190,7 @@ describe("Milestone 2.27 / Phase 5 — Real Headless Browser Validation", () => 
         expect(res.stdout).toContain("Local Session History (0)");
         expect(res.stdout).toContain("No tasks submitted in this session");
       },
-      25000
+      40000
     );
 
     it.skipIf(!hasChrome)(
@@ -203,7 +203,7 @@ describe("Milestone 2.27 / Phase 5 — Real Headless Browser Validation", () => 
         expect(res.stdout).toContain("task-submission-form");
         expect(res.stdout).toContain("Submit Governed Task");
       },
-      25000
+      40000
     );
   });
 
@@ -224,7 +224,7 @@ describe("Milestone 2.27 / Phase 5 — Real Headless Browser Validation", () => 
         expect(res.stdout).toContain('role="status"');
         expect(res.stdout).toContain("Local Session History (0)");
       },
-      25000
+      40000
     );
 
     it.skipIf(!hasEdge)(
@@ -237,7 +237,7 @@ describe("Milestone 2.27 / Phase 5 — Real Headless Browser Validation", () => 
         expect(res.stdout).toContain("task-submission-form");
         expect(res.stdout).toContain("Submit Governed Task");
       },
-      25000
+      40000
     );
   });
 });

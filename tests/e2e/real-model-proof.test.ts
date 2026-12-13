@@ -23,6 +23,7 @@ import { RunCoordinator } from "../../src/application/run-coordinator.js";
 import { runWorkerHost, WorkerLogRecord } from "../../src/application/worker-host.js";
 import { createExecutionPolicy } from "../../src/domain/policy.js";
 import { createAndActivateContract } from "../application/test-helpers.js";
+import { resolveGitPath } from "../../src/adapters/workspace/git-artifact-exporter.js";
 
 const execFileAsync = promisify(execFile);
 const OLLAMA_BASE_URL = process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
@@ -41,6 +42,7 @@ describe("Milestone 4.2 Phase 4 — Real-Model Proof (qwen2.5-coder:1.5b)", { ti
   let tempDir: string;
   let dbPath: string;
   let workspaceRoot: string;
+  let artifactRoot: string;
   let repoFixtureDir: string;
   let store: SqliteStateStore;
   let clock: SystemClock;
@@ -51,16 +53,18 @@ describe("Milestone 4.2 Phase 4 — Real-Model Proof (qwen2.5-coder:1.5b)", { ti
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "emerald-real-model-proof-"));
     dbPath = path.join(tempDir, "state.db");
     workspaceRoot = path.join(tempDir, "workspaces");
+    artifactRoot = path.join(tempDir, "artifacts");
     repoFixtureDir = path.join(tempDir, "repo-fixture");
 
     fs.mkdirSync(workspaceRoot, { recursive: true });
+    fs.mkdirSync(artifactRoot, { recursive: true });
     fs.mkdirSync(path.join(repoFixtureDir, "src"), { recursive: true });
     fs.mkdirSync(path.join(repoFixtureDir, "test"), { recursive: true });
 
     // Initialize git repository in fixture directory
-    await execFileAsync("git", ["init"], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["config", "user.name", "Emerald Real Model Agent"], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["config", "user.email", "agent@emerald.fabric"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["init"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.name", "Emerald Real Model Agent"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["config", "user.email", "agent@emerald.fabric"], { cwd: repoFixtureDir });
 
     // Populate buggy code (Task J / Real Issue: calculator operator bug)
     const buggyCalc = [
@@ -90,8 +94,8 @@ describe("Milestone 4.2 Phase 4 — Real-Model Proof (qwen2.5-coder:1.5b)", { ti
     fs.writeFileSync(path.join(repoFixtureDir, "src", "calc.js"), buggyCalc, "utf8");
     fs.writeFileSync(path.join(repoFixtureDir, "test", "calc.test.js"), calcTest, "utf8");
 
-    await execFileAsync("git", ["add", "."], { cwd: repoFixtureDir });
-    await execFileAsync("git", ["commit", "-m", "Initial buggy calculator implementation"], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["add", "."], { cwd: repoFixtureDir });
+    await execFileAsync(resolveGitPath(), ["commit", "-m", "Initial buggy calculator implementation"], { cwd: repoFixtureDir });
 
     store = new SqliteStateStore({ location: dbPath });
     clock = new SystemClock();
@@ -128,7 +132,7 @@ describe("Milestone 4.2 Phase 4 — Real-Model Proof (qwen2.5-coder:1.5b)", { ti
       title: "echo",
       description: taskDescription,
       inputPayload: {
-        repoPath: repoFixtureDir,
+        repositoryPath: repoFixtureDir,
         expectedOutput: {
           file: "src/calc.js",
           function: "add",
@@ -166,6 +170,7 @@ describe("Milestone 4.2 Phase 4 — Real-Model Proof (qwen2.5-coder:1.5b)", { ti
     const hostResult = await runWorkerHost({
       dbPath,
       workspaceRoot,
+      artifactRoot,
       workerId: "worker-real-model-proof",
       once: true,
       modelProvider: "ollama",
@@ -198,18 +203,44 @@ describe("Milestone 4.2 Phase 4 — Real-Model Proof (qwen2.5-coder:1.5b)", { ti
       }
     });
 
-    // Inspect the run's workspace on disk
+    // Inspect exported artifact (patch.diff + manifest.json) or surviving workspace on disk
+    const attemptDir = path.join(artifactRoot, run.runId, "attempt-1");
+    const patchPath = path.join(attemptDir, "patch.diff");
+    const manifestPath = path.join(attemptDir, "manifest.json");
     const runWorkspaces = fs.readdirSync(workspaceRoot);
     let patchVerified = false;
     let testOutput = "";
 
-    if (runWorkspaces.length > 0) {
+    if (fs.existsSync(manifestPath)) {
+      console.log("- Exported manifest.json:", fs.readFileSync(manifestPath, "utf8"));
+    }
+
+    if (fs.existsSync(patchPath)) {
+      const patchDiff = fs.readFileSync(patchPath, "utf8");
+      console.log("- Exported patch.diff bytes:", Buffer.byteLength(patchDiff, "utf8"));
+      if (patchDiff.trim().length > 0) {
+        const verifyDir = path.join(tempDir, "verify-repo");
+        fs.cpSync(repoFixtureDir, verifyDir, { recursive: true });
+        try {
+          await execFileAsync(resolveGitPath(), ["apply", patchPath], { cwd: verifyDir });
+          const patchedContent = fs.readFileSync(path.join(verifyDir, "src", "calc.js"), "utf8");
+          console.log("- Patched src/calc.js content:\n", patchedContent);
+          const testRes = await execFileAsync("node", ["test/calc.test.js"], { cwd: verifyDir });
+          testOutput = testRes.stdout;
+          patchVerified = testOutput.includes("PASS: calculator tests passed");
+          console.log(`- Physical verification: ${patchVerified ? "PASS" : "FAIL"}`);
+        } catch (testErr: any) {
+          testOutput = testErr.message;
+          console.log(`- Physical verification failed with error: ${testErr.message}`);
+        }
+      }
+    } else if (runWorkspaces.length > 0) {
       const runWsDir = path.join(workspaceRoot, runWorkspaces[0]!);
       const patchedCalcPath = path.join(runWsDir, "src", "calc.js");
       if (fs.existsSync(patchedCalcPath)) {
         const patchedContent = fs.readFileSync(patchedCalcPath, "utf8");
         console.log("- Patched src/calc.js content:\n", patchedContent);
-        
+
         // Execute the real test in the workspace
         try {
           const testRes = await execFileAsync("node", ["test/calc.test.js"], { cwd: runWsDir });
