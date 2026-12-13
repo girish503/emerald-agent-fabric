@@ -175,6 +175,27 @@ describe("WriteFileToolAdapter — Workspace-Confined Atomic File Writing", () =
     }
   });
 
+  it("rejects writing through an intermediate symlinked directory inside workspace", async () => {
+    const realSubdir = path.join(workspaceHostPath, "real-subdir");
+    const linkSubdir = path.join(workspaceHostPath, "link-subdir");
+    await fs.mkdir(realSubdir, { recursive: true });
+
+    try {
+      await fs.symlink(realSubdir, linkSubdir, process.platform === "win32" ? "junction" : "dir");
+      await expect(
+        adapter.execute(makeContext(), {
+          path: "link-subdir/nested.txt",
+          content: "Through symlink parent",
+          overwrite: true,
+        })
+      ).rejects.toThrow(ToolWorkspaceBoundaryViolationError);
+    } catch (err: any) {
+      if (err.code !== "EPERM") {
+        throw err;
+      }
+    }
+  });
+
   it("aborts execution when AbortSignal is cancelled", async () => {
     const controller = new AbortController();
     controller.abort(new Error("Write aborted"));

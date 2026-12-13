@@ -883,4 +883,164 @@ describe("M4.1 Adversarial Tenant Authority Verification (9 Scenarios & INFO-1 /
     expect(authorizedA.approvalStatus).toBe("APPROVED");
     expect(ac.getApproval(req.approvalId)?.status).toBe("CONSUMED");
   });
+
+  it("Scenario 10: Enforces tenant isolation & cycle protection on /api/v1/dag and /api/v1/runs/:runId/dag and fail-closed approval tenant checks", async () => {
+    const { store, coordinator, server, clock } = setupFullHarness();
+
+    // 1. Submit tasks for Tenant A then Tenant B via HTTP (tasks.input_payload has NO tenantId)
+    const resA = await server.inject({
+      method: "POST",
+      url: "/api/v1/tasks",
+      headers: bearer(TOK_A_OP),
+      payload: {
+        title: "Alpha DAG task",
+        prompt: "Inspect alpha files",
+        modelConfig: { provider: "ollama", modelName: "qwen2.5-coder:7b" },
+      },
+    });
+    expect(resA.statusCode).toBe(201);
+    const taskA = resA.json().data.taskId as string;
+    const runA = resA.json().data.runId as string;
+
+    const resB = await server.inject({
+      method: "POST",
+      url: "/api/v1/tasks",
+      headers: bearer(TOK_B_OP),
+      payload: {
+        title: "Beta DAG task",
+        prompt: "Inspect beta files",
+        modelConfig: { provider: "ollama", modelName: "qwen2.5-coder:7b" },
+      },
+    });
+    expect(resB.statusCode).toBe(201);
+    const taskB = resB.json().data.taskId as string;
+
+    // Cross-tenant /api/v1/runs/:runId/dag must return 404 (not leak Tenant A DAG to Tenant B)
+    const crossDag = await server.inject({
+      method: "GET",
+      url: `/api/v1/runs/${runA}/dag`,
+      headers: bearer(TOK_B_OP),
+    });
+    expect(crossDag.statusCode).toBe(404);
+
+    // /api/v1/dag ("latest") for Tenant A must return Tenant A's latest task, NOT Tenant B's newer task
+    const latestA = await server.inject({
+      method: "GET",
+      url: "/api/v1/dag",
+      headers: bearer(TOK_A_OP),
+    });
+    expect(latestA.statusCode).toBe(200);
+    expect(latestA.json().data.rootTaskId).toBe(taskA);
+
+    const latestB = await server.inject({
+      method: "GET",
+      url: "/api/v1/dag",
+      headers: bearer(TOK_B_OP),
+    });
+    expect(latestB.statusCode).toBe(200);
+    expect(latestB.json().data.rootTaskId).toBe(taskB);
+
+    // Cycle in task_relations must fail closed (404) without hanging (2-node cycle satisfies CHECK child <> parent)
+    const resA2 = await server.inject({
+      method: "POST",
+      url: "/api/v1/tasks",
+      headers: bearer(TOK_A_OP),
+      payload: {
+        title: "Alpha cycle partner",
+        prompt: "Inspect alpha cycle partner",
+        modelConfig: { provider: "ollama", modelName: "qwen2.5-coder:7b" },
+      },
+    });
+    expect(resA2.statusCode).toBe(201);
+    const taskA2 = resA2.json().data.taskId as string;
+
+    const db = (store as unknown as { db: { prepare: (sql: string) => { run: (...args: unknown[]) => void } } }).db;
+    db.prepare("INSERT INTO task_relations (child_task_id, parent_task_id, depth, ordinal, created_at) VALUES (?, ?, 1, 0, ?)").run(
+      taskA,
+      taskA2,
+      clock.nowIso()
+    );
+    db.prepare("INSERT INTO task_relations (child_task_id, parent_task_id, depth, ordinal, created_at) VALUES (?, ?, 1, 0, ?)").run(
+      taskA2,
+      taskA,
+      clock.nowIso()
+    );
+    const cyclicDag = await server.inject({
+      method: "GET",
+      url: `/api/v1/runs/${runA}/dag`,
+      headers: bearer(TOK_A_OP),
+    });
+    expect(cyclicDag.statusCode).toBe(404);
+
+    // Approval with empty tenant_id must fail closed (404) on GET and /decide
+    const ac = new ApprovalControl(clock, store, true);
+    const orphanApproval = ac.requestApproval({
+      runId: runA,
+      taskId: taskA,
+      tenantId: "tenant-alpha",
+      operation: "run_command",
+      parameters: { argv: ["echo", "hi"] },
+      riskLevel: "HIGH",
+      justification: "Test empty tenant fail-closed",
+    });
+    db.prepare("UPDATE approval_requests SET tenant_id = '' WHERE approval_id = ?").run(orphanApproval.approvalId);
+
+    const getOrphan = await server.inject({
+      method: "GET",
+      url: `/api/v1/approvals/${orphanApproval.approvalId}`,
+      headers: bearer(TOK_B_OP),
+    });
+    expect(getOrphan.statusCode).toBe(404);
+
+    const decideOrphan = await server.inject({
+      method: "POST",
+      url: `/api/v1/approvals/${orphanApproval.approvalId}/decide`,
+      headers: bearer(TOK_B_OP),
+      payload: { decision: "APPROVE", reason: "steal" },
+    });
+    expect(decideOrphan.statusCode).toBe(404);
+
+    // /decide REJECT on a WAITING_APPROVAL run uses rejectApprovalTransition
+    store.transaction((tx) => {
+      tx.insertWorker({
+        workerId: "w-appr-1",
+        hostname: "localhost",
+        pid: 999,
+        status: "ACTIVE",
+        createdAt: clock.nowIso(),
+        lastHeartbeatAt: clock.nowIso(),
+      });
+    });
+    const claim = coordinator.claimRun(runA, "w-appr-1", 30_000);
+    coordinator.startRun(runA, "w-appr-1", claim.lease.leaseId);
+    const waitingAppr = ac.requestApproval({
+      runId: runA,
+      taskId: taskA,
+      tenantId: "tenant-alpha",
+      operation: "run_command",
+      parameters: { argv: ["rm", "-rf", "tmp"] },
+      riskLevel: "HIGH",
+      justification: "Test reject transition",
+    });
+    coordinator.requestApprovalTransition(runA, waitingAppr.approvalId, "run_command", {
+      workerId: "w-appr-1",
+      leaseId: claim.lease.leaseId,
+    });
+    const rejectDecide = await server.inject({
+      method: "POST",
+      url: `/api/v1/approvals/${waitingAppr.approvalId}/decide`,
+      headers: bearer(TOK_A_OP),
+      payload: { decision: "REJECT", reason: "Denied by security test" },
+    });
+    expect(rejectDecide.statusCode).toBe(200);
+    expect(rejectDecide.json().data.runStatus).toBe("FAILED");
+    const runEvents = store.getEventsForRun(runA);
+    expect(
+      runEvents.some(
+        (e) =>
+          e.eventType === "run.failed" &&
+          (e.payload as { error?: { code?: string } } | undefined)?.error?.code === "APPROVAL_REJECTED"
+      )
+    ).toBe(true);
+  });
 });

@@ -17,6 +17,7 @@ import {
 } from "../../src/domain/index.js";
 import {
   AmbiguousContractAuthorityError,
+  ContractIntegrityError,
   InvalidMissionContractError,
   InvalidRunError,
   MissionContractTaskMismatchError,
@@ -557,6 +558,89 @@ describe("RunCoordinator: MissionContract Resolution & Durable Binding (Task 1.8
         expect(run.contractBinding?.contentHash).toBe(contract.contentHash);
         expect(run.maxOutputBytes).toBe(1048576);
       }
+    });
+
+    it("28. findQueuedRuns/findExpiredRuns/findRecoveringRuns fail closed when bound contract hash is tampered", () => {
+      const contract = createTestContract(sampleTaskId, "contract-tamper-28", 1);
+      store.insertContract(contract);
+      store.activateContract(contract.spec.contractId, contract.spec.version);
+
+      const { run } = coordinator.createRun({ taskId: sampleTaskId });
+      coordinator.queueRun(run.runId);
+
+      const db = (store as unknown as { db: DatabaseSync }).db;
+      const forgedHash = "f".repeat(64);
+      db.prepare("UPDATE mission_contracts SET content_hash = ? WHERE contract_id = ?").run(
+        forgedHash,
+        contract.spec.contractId
+      );
+
+      expect(() => store.findQueuedRuns()).toThrow(InvalidMissionContractError);
+
+      // Even if canonical_spec hash matches forgedHash, run.contract_hash mismatch must throw ContractIntegrityError
+      db.prepare("UPDATE runs SET contract_hash = ? WHERE run_id = ?").run(forgedHash, run.runId);
+      // Restore mission_contracts.content_hash so reconstitute passes, while runs.contract_hash differs
+      db.prepare("UPDATE mission_contracts SET content_hash = ? WHERE contract_id = ?").run(
+        contract.contentHash,
+        contract.spec.contractId
+      );
+      expect(() => store.findQueuedRuns()).toThrow(ContractIntegrityError);
+
+      db.prepare("UPDATE runs SET status = 'RUNNING', lease_expires_at = '2020-01-01T00:00:00.000Z' WHERE run_id = ?").run(
+        run.runId
+      );
+      expect(() => store.findExpiredRuns("2026-01-01T00:00:00.000Z")).toThrow(ContractIntegrityError);
+
+      db.prepare("UPDATE runs SET status = 'RECOVERING' WHERE run_id = ?").run(run.runId);
+      expect(() => store.findRecoveringRuns()).toThrow(ContractIntegrityError);
+    });
+
+    it("29. getObservabilityCounts counts VERIFIED verifications as PASSED and aggregates roleDurations", () => {
+      const contract = createTestContract(sampleTaskId, "contract-obs-29", 1);
+      store.insertContract(contract);
+      store.activateContract(contract.spec.contractId, contract.spec.version);
+      const { run } = coordinator.createRun({ taskId: sampleTaskId });
+
+      store.transaction((tx) => {
+        tx.appendEvent({
+          eventId: "ev-ver-1",
+          runId: run.runId,
+          timestamp: clock.nowIso(),
+          eventType: "verification.completed",
+          schemaVersion: 1,
+          producer: "verifier",
+          payload: { status: "VERIFIED", specId: "s1" },
+        });
+        tx.appendEvent({
+          eventId: "ev-ver-2",
+          runId: run.runId,
+          timestamp: clock.nowIso(),
+          eventType: "verification.completed",
+          schemaVersion: 1,
+          producer: "verifier",
+          payload: { status: "FAILED", specId: "s2" },
+        });
+      });
+
+      const sub1 = coordinator.createTask({ taskId: `${sampleTaskId}__sub__1`, title: "[CODER] Sub 1", inputPayload: {} });
+      const sub2 = coordinator.createTask({ taskId: `${sampleTaskId}__sub__2`, title: "[CODER] Sub 2", inputPayload: {} });
+      const c1 = createTestContract(sub1.taskId, "c-sub-1", 1);
+      const c2 = createTestContract(sub2.taskId, "c-sub-2", 1);
+      store.insertContract(c1);
+      store.activateContract(c1.spec.contractId, 1);
+      store.insertContract(c2);
+      store.activateContract(c2.spec.contractId, 1);
+      const r1 = coordinator.createRun({ taskId: sub1.taskId }).run;
+      const r2 = coordinator.createRun({ taskId: sub2.taskId }).run;
+
+      const db = (store as unknown as { db: DatabaseSync }).db;
+      db.prepare("UPDATE runs SET created_at = '2026-01-01T00:00:00.000Z', updated_at = '2026-01-01T00:00:05.000Z' WHERE run_id = ?").run(r1.runId);
+      db.prepare("UPDATE runs SET created_at = '2026-01-01T00:00:00.000Z', updated_at = '2026-01-01T00:00:07.000Z' WHERE run_id = ?").run(r2.runId);
+
+      const counts = store.getObservabilityCounts();
+      expect(counts.verificationsByStatus.PASSED).toBe(1);
+      expect(counts.verificationsByStatus.FAILED).toBe(1);
+      expect(counts.roleDurations.CODER).toBeCloseTo(12, 3);
     });
   });
 });

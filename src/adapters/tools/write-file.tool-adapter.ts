@@ -39,22 +39,29 @@ export class WriteFileToolAdapter implements ToolAdapter<"write_file"> {
 
   async execute(
     context: ToolExecutionContext,
-    input: WriteFileInput
+    input: WriteFileInput,
   ): Promise<WriteFileOutput> {
     // 1. Cancellation check
     if (context.abortSignal?.aborted) {
-      throw new ToolCancelledError(this.toolName, context.abortSignal.reason?.message);
+      throw new ToolCancelledError(
+        this.toolName,
+        context.abortSignal.reason?.message,
+      );
     }
 
     // 2. Resource ceiling enforcement on content payload
     const contentBytes = Buffer.byteLength(input.content, "utf8");
     const maxAllowed = Math.min(
       input.maxBytes ?? context.resourceLimits.maxOutputBytes,
-      context.resourceLimits.maxOutputBytes
+      context.resourceLimits.maxOutputBytes,
     );
 
     if (contentBytes > maxAllowed) {
-      throw new ToolOutputLimitExceededError(this.toolName, maxAllowed, contentBytes);
+      throw new ToolOutputLimitExceededError(
+        this.toolName,
+        maxAllowed,
+        contentBytes,
+      );
     }
 
     // 3. Resolve canonical host path via WorkspacePort
@@ -62,7 +69,7 @@ export class WriteFileToolAdapter implements ToolAdapter<"write_file"> {
     try {
       resolvedHostPath = await this.workspacePort.resolvePath(
         context.workspace.workspaceId,
-        input.path
+        input.path,
       );
     } catch (err: unknown) {
       if (
@@ -72,16 +79,50 @@ export class WriteFileToolAdapter implements ToolAdapter<"write_file"> {
         throw new ToolWorkspaceBoundaryViolationError(
           this.toolName,
           input.path,
-          err.message
+          err.message,
         );
       }
       throw new ToolExecutionFailedError(
         this.toolName,
-        `Path resolution failed for '${input.path}': ${err instanceof Error ? err.message : String(err)}`
+        `Path resolution failed for '${input.path}': ${err instanceof Error ? err.message : String(err)}`,
       );
     }
 
     // 4. Inspect existing destination to protect against symlinks and overwrite constraints
+    const workspaceRoot = path.resolve(context.workspace.hostPath);
+    const rawHostPath = path.resolve(workspaceRoot, input.path);
+    const isWin = process.platform === "win32";
+    const normRoot = isWin ? workspaceRoot.toLowerCase() : workspaceRoot;
+    const normRaw = isWin ? rawHostPath.toLowerCase() : rawHostPath;
+    const rootPrefix = normRoot.endsWith(path.sep) ? normRoot : normRoot + path.sep;
+    if (normRaw === normRoot || normRaw.startsWith(rootPrefix)) {
+      const relFromRoot = path.relative(workspaceRoot, rawHostPath);
+      const segments = relFromRoot ? relFromRoot.split(path.sep).filter(Boolean) : [];
+      let walkPath = workspaceRoot;
+      for (const segment of segments) {
+        walkPath = path.join(walkPath, segment);
+        let segStat: import("node:fs").Stats;
+        try {
+          segStat = await fs.lstat(walkPath);
+        } catch (err: unknown) {
+          if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+            break;
+          }
+          throw new ToolExecutionFailedError(
+            this.toolName,
+            `Failed to inspect path '${input.path}': ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        if (segStat.isSymbolicLink()) {
+          throw new ToolWorkspaceBoundaryViolationError(
+            this.toolName,
+            input.path,
+            "Refusing to write through a symlink inside the workspace",
+          );
+        }
+      }
+    }
+
     let alreadyExists = false;
     try {
       const stats = await fs.lstat(resolvedHostPath);
@@ -91,28 +132,31 @@ export class WriteFileToolAdapter implements ToolAdapter<"write_file"> {
         throw new ToolWorkspaceBoundaryViolationError(
           this.toolName,
           input.path,
-          "Cannot write to a symbolic link target"
+          "Cannot write to a symbolic link target",
         );
       }
 
       if (stats.isDirectory()) {
         throw new ToolExecutionFailedError(
           this.toolName,
-          `Target path '${input.path}' is an existing directory`
+          `Target path '${input.path}' is an existing directory`,
         );
       }
 
       if (input.overwrite === false) {
         throw new ToolExecutionFailedError(
           this.toolName,
-          `File already exists and overwrite is set to false: '${input.path}'`
+          `File already exists and overwrite is set to false: '${input.path}'`,
         );
       }
 
-      if (context.governedBenchmarkRepairMode && !context.allowWholeFileReplacement) {
+      if (
+        context.governedBenchmarkRepairMode &&
+        !context.allowWholeFileReplacement
+      ) {
         throw new ToolExecutionFailedError(
           this.toolName,
-          `Direct overwrite of existing file '${input.path}' via 'write_file' is disallowed under governed benchmark repair policy. Use 'edit_file' with exact line/anchor targeting or set allowWholeFileReplacement=true.`
+          `Direct overwrite of existing file '${input.path}' via 'write_file' is disallowed under governed benchmark repair policy. Use 'edit_file' with exact line/anchor targeting or set allowWholeFileReplacement=true.`,
         );
       }
     } catch (err: unknown) {
@@ -129,19 +173,25 @@ export class WriteFileToolAdapter implements ToolAdapter<"write_file"> {
     const tempFilePath = path.join(parentDir, tempFileName);
 
     try {
-      await fs.writeFile(tempFilePath, input.content, { encoding: "utf8", mode: 0o600 });
+      await fs.writeFile(tempFilePath, input.content, {
+        encoding: "utf8",
+        mode: 0o600,
+      });
       await fs.rename(tempFilePath, resolvedHostPath);
     } catch (err: unknown) {
       // Best-effort cleanup of temporary staging file on failure
       await fs.rm(tempFilePath, { force: true }).catch(() => {});
       throw new ToolExecutionFailedError(
         this.toolName,
-        `Failed to atomically write file '${input.path}': ${err instanceof Error ? err.message : String(err)}`
+        `Failed to atomically write file '${input.path}': ${err instanceof Error ? err.message : String(err)}`,
       );
     }
 
     // 6. Compute deterministic content digest
-    const contentHash = crypto.createHash("sha256").update(input.content, "utf8").digest("hex");
+    const contentHash = crypto
+      .createHash("sha256")
+      .update(input.content, "utf8")
+      .digest("hex");
 
     return {
       path: input.path,

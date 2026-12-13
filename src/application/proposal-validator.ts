@@ -63,19 +63,26 @@ export interface ProposalValidationContext {
   readonly workspaceHostPath?: string;
   readonly fileExistsChecker?: (relPath: string) => boolean;
   readonly fileContentReader?: (relPath: string) => string | null;
-  readonly failedAnchorChecker?: (relPath: string, searchAnchor: string) => boolean;
+  readonly failedAnchorChecker?: (
+    relPath: string,
+    searchAnchor: string,
+  ) => boolean;
   readonly duplicateProposalChecker?: (
     toolName: string,
-    inputPayload: unknown
-  ) => { isDuplicate: boolean; priorStep?: number; priorReason?: string } | boolean;
+    inputPayload: unknown,
+  ) =>
+    | { isDuplicate: boolean; priorStep?: number; priorReason?: string }
+    | boolean;
   readonly ineffectiveMutationChecker?: (
     toolName: string,
     inputPayload: unknown,
-    targetPath?: string
-  ) => { isIneffective: boolean; priorStep?: number; reason?: string } | boolean;
+    targetPath?: string,
+  ) =>
+    | { isIneffective: boolean; priorStep?: number; reason?: string }
+    | boolean;
   readonly postPassMutationChecker?: (
     toolName: string,
-    targetPath?: string
+    targetPath?: string,
   ) => { prohibited: boolean; reason?: string } | boolean;
 }
 
@@ -113,7 +120,10 @@ export class ProposalValidator {
     return null;
   }
 
-  private getContract(contractId: string, version: number): MissionContract | null {
+  private getContract(
+    contractId: string,
+    version: number,
+  ): MissionContract | null {
     if (this.coordinator) {
       return this.coordinator.getContract(contractId, version);
     }
@@ -124,6 +134,42 @@ export class ProposalValidator {
       return this.stateStore.getContract(contractId, version);
     }
     return null;
+  }
+
+  private resolveContainedExistingFile(
+    workspaceHostPath: string,
+    targetPath: string,
+  ): string | null {
+    const isWin = process.platform === "win32";
+    const normalizeForCompare = (p: string): string => {
+      const resolved = path.resolve(p);
+      return isWin ? resolved.toLowerCase() : resolved;
+    };
+    const isWithinRoot = (root: string, candidate: string): boolean => {
+      const normRoot = normalizeForCompare(root);
+      const normCandidate = normalizeForCompare(candidate);
+      const prefix = normRoot.endsWith(path.sep) ? normRoot : normRoot + path.sep;
+      return normCandidate === normRoot || normCandidate.startsWith(prefix);
+    };
+
+    const normalizedHost = path.resolve(workspaceHostPath);
+    const resolvedTarget = path.resolve(normalizedHost, targetPath);
+    if (!isWithinRoot(normalizedHost, resolvedTarget)) {
+      return null;
+    }
+    if (!fs.existsSync(resolvedTarget)) {
+      return null;
+    }
+    const lstat = fs.lstatSync(resolvedTarget);
+    if (lstat.isSymbolicLink() || lstat.isDirectory()) {
+      return null;
+    }
+    const canonicalRoot = fs.realpathSync(normalizedHost);
+    const canonicalTarget = fs.realpathSync(resolvedTarget);
+    if (!isWithinRoot(canonicalRoot, canonicalTarget)) {
+      return null;
+    }
+    return canonicalTarget;
   }
 
   private getNextSequenceNumber(runId: string): number {
@@ -139,7 +185,10 @@ export class ProposalValidator {
    *
    * Pure inspection: creates zero files, executes zero tools, mutates zero database records.
    */
-  validate(proposal: unknown, context: ProposalValidationContext): ProposalValidationResult {
+  validate(
+    proposal: unknown,
+    context: ProposalValidationContext,
+  ): ProposalValidationResult {
     // ------------------------------------------------------------------------
     // Stage 1: Payload Size Ceilings
     // ------------------------------------------------------------------------
@@ -166,7 +215,11 @@ export class ProposalValidator {
     // ------------------------------------------------------------------------
     // Stage 2: Structural Verification & Forbidden Authority Fields
     // ------------------------------------------------------------------------
-    if (proposal === null || typeof proposal !== "object" || Array.isArray(proposal)) {
+    if (
+      proposal === null ||
+      typeof proposal !== "object" ||
+      Array.isArray(proposal)
+    ) {
       return {
         valid: false,
         reason: "MALFORMED_PROPOSAL",
@@ -185,7 +238,9 @@ export class ProposalValidator {
     }
 
     const topLevelKeys = Object.keys(proposal as Record<string, unknown>);
-    const unauthorizedKeys = topLevelKeys.filter((k) => !ALLOWED_PROPOSAL_KEYS.has(k));
+    const unauthorizedKeys = topLevelKeys.filter(
+      (k) => !ALLOWED_PROPOSAL_KEYS.has(k),
+    );
     if (unauthorizedKeys.length > 0) {
       return {
         valid: false,
@@ -201,12 +256,17 @@ export class ProposalValidator {
     const schemaResult = ActionProposalSchema.safeParse(proposal);
     if (!schemaResult.success) {
       const rawRationale = (proposal as Record<string, unknown>).rationale;
-      if (typeof rawRationale === "string" && rawRationale.length > MAX_RATIONALE_LENGTH) {
+      if (
+        typeof rawRationale === "string" &&
+        rawRationale.length > MAX_RATIONALE_LENGTH
+      ) {
         return {
           valid: false,
           reason: "RATIONALE_TOO_LONG",
           message: `Proposal rationale length (${rawRationale.length} characters) exceeds maximum limit of ${MAX_RATIONALE_LENGTH} characters.`,
-          violations: [`rationale length ${rawRationale.length} > ${MAX_RATIONALE_LENGTH}`],
+          violations: [
+            `rationale length ${rawRationale.length} > ${MAX_RATIONALE_LENGTH}`,
+          ],
         };
       }
 
@@ -216,7 +276,9 @@ export class ProposalValidator {
         message: `Proposal failed schema validation: ${schemaResult.error.issues
           .map((i) => `${i.path.join(".")}: ${i.message}`)
           .join(", ")}`,
-        violations: schemaResult.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`),
+        violations: schemaResult.error.issues.map(
+          (i) => `${i.path.join(".")}: ${i.message}`,
+        ),
       };
     }
 
@@ -225,7 +287,9 @@ export class ProposalValidator {
     // ------------------------------------------------------------------------
     // Stage 4: Context Snapshot Hash Matching
     // ------------------------------------------------------------------------
-    if (actionProposal.contextSnapshotHash !== context.contextSnapshot.contextHash) {
+    if (
+      actionProposal.contextSnapshotHash !== context.contextSnapshot.contextHash
+    ) {
       return {
         valid: false,
         reason: "CONTEXT_HASH_MISMATCH",
@@ -245,7 +309,12 @@ export class ProposalValidator {
       };
     }
 
-    const terminalStatuses: readonly string[] = ["COMPLETED", "FAILED", "TIMED_OUT", "CANCELLED"];
+    const terminalStatuses: readonly string[] = [
+      "COMPLETED",
+      "FAILED",
+      "TIMED_OUT",
+      "CANCELLED",
+    ];
     if (terminalStatuses.includes(run.status)) {
       return {
         valid: false,
@@ -270,7 +339,11 @@ export class ProposalValidator {
       };
     }
 
-    if (context.workerId && run.currentWorkerId !== null && run.currentWorkerId !== context.workerId) {
+    if (
+      context.workerId &&
+      run.currentWorkerId !== null &&
+      run.currentWorkerId !== context.workerId
+    ) {
       return {
         valid: false,
         reason: "LEASE_INVALID",
@@ -291,7 +364,10 @@ export class ProposalValidator {
 
     const contract =
       context.contract ??
-      this.getContract(run.contractBinding.contractId, run.contractBinding.version);
+      this.getContract(
+        run.contractBinding.contractId,
+        run.contractBinding.version,
+      );
     if (!contract) {
       return {
         valid: false,
@@ -332,7 +408,10 @@ export class ProposalValidator {
     // Stage 8: Capability Authorization & Policy Evaluation
     // ------------------------------------------------------------------------
     const requiredCapability = toolDef.requiredCapability;
-    const policyDecision = this.policyEvaluator.evaluateCapability(requiredCapability, contract.spec.policy);
+    const policyDecision = this.policyEvaluator.evaluateCapability(
+      requiredCapability,
+      contract.spec.policy,
+    );
     if (!policyDecision.allowed) {
       return {
         valid: false,
@@ -344,7 +423,9 @@ export class ProposalValidator {
     // ------------------------------------------------------------------------
     // Stage 9: Tool Input Schema Validation
     // ------------------------------------------------------------------------
-    const inputParseResult = toolDef.inputSchema.safeParse(actionProposal.inputPayload);
+    const inputParseResult = toolDef.inputSchema.safeParse(
+      actionProposal.inputPayload,
+    );
     if (!inputParseResult.success) {
       return {
         valid: false,
@@ -352,7 +433,9 @@ export class ProposalValidator {
         message: `Input payload for tool '${actionProposal.toolName}' failed schema validation: ${inputParseResult.error.issues
           .map((i) => `${i.path.join(".")}: ${i.message}`)
           .join(", ")}`,
-        violations: inputParseResult.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`),
+        violations: inputParseResult.error.issues.map(
+          (i) => `${i.path.join(".")}: ${i.message}`,
+        ),
       };
     }
 
@@ -361,25 +444,61 @@ export class ProposalValidator {
     // ------------------------------------------------------------------------
     // Stage 10: Path Traversal & Workspace Containment Checks
     // ------------------------------------------------------------------------
-    const targetFilePath = typeof (validatedInput as any).path === "string"
-      ? ((validatedInput as any).path as string).trim()
-      : undefined;
+    const rawProposalInput = (
+      proposal as { inputPayload?: unknown } | null | undefined
+    )?.inputPayload;
+    const rawInput = (rawProposalInput ??
+      actionProposal.inputPayload ??
+      {}) as Record<string, unknown>;
+    const pathKeys = ["path", "filePath", "file_path", "targetPath"] as const;
+    const candidatePaths = new Set<string>();
+    for (const key of pathKeys) {
+      const rawValue = rawInput[key];
+      const validatedValue = (validatedInput as Record<string, unknown>)[key];
+      if (typeof rawValue === "string") candidatePaths.add(rawValue.trim());
+      if (typeof validatedValue === "string")
+        candidatePaths.add(validatedValue.trim());
+    }
 
-    if (targetFilePath !== undefined && context.workspaceHostPath) {
+    if (context.workspaceHostPath) {
       const normalizedHost = path.resolve(context.workspaceHostPath);
-      const resolvedTarget = path.resolve(normalizedHost, targetFilePath);
-      const rel = path.relative(normalizedHost, resolvedTarget);
-      if (
-        rel.startsWith("..") ||
-        (path.isAbsolute(targetFilePath) && !resolvedTarget.startsWith(normalizedHost))
-      ) {
-        return {
-          valid: false,
-          reason: "INVALID_TOOL_INPUT",
-          message: `Target path '${targetFilePath}' attempts to escape workspace boundary.`,
-        };
+      const isWin = process.platform === "win32";
+      const normBase = isWin ? normalizedHost.toLowerCase() : normalizedHost;
+      const normPrefix = normBase.endsWith(path.sep) ? normBase : normBase + path.sep;
+      for (const candidatePath of candidatePaths) {
+        if (
+          /^[a-zA-Z]:(?![\/\\])/.test(candidatePath) ||
+          (!isWin && /^[a-zA-Z]:/.test(candidatePath))
+        ) {
+          return {
+            valid: false,
+            reason: "INVALID_TOOL_INPUT",
+            message: `Target path '${candidatePath}' attempts to escape workspace boundary.`,
+          };
+        }
+        const resolvedTarget = path.resolve(normalizedHost, candidatePath);
+        const rel = path.relative(normalizedHost, resolvedTarget);
+        const normTarget = isWin ? resolvedTarget.toLowerCase() : resolvedTarget;
+        const inRoot = normTarget === normBase || normTarget.startsWith(normPrefix);
+        const escapesRel =
+          rel === ".." ||
+          rel.startsWith(`..${path.sep}`) ||
+          rel.startsWith("../") ||
+          path.isAbsolute(rel);
+        if (!inRoot || escapesRel) {
+          return {
+            valid: false,
+            reason: "INVALID_TOOL_INPUT",
+            message: `Target path '${candidatePath}' attempts to escape workspace boundary.`,
+          };
+        }
       }
     }
+
+    const targetFilePath =
+      typeof (validatedInput as any).path === "string"
+        ? ((validatedInput as any).path as string).trim()
+        : undefined;
 
     // ------------------------------------------------------------------------
     // Stage 10b: Governed Duplicate Rejected Proposal Prevention
@@ -387,9 +506,10 @@ export class ProposalValidator {
     if (context.duplicateProposalChecker) {
       const dupCheck = context.duplicateProposalChecker(
         actionProposal.toolName,
-        actionProposal.inputPayload ?? validatedInput
+        actionProposal.inputPayload ?? validatedInput,
       );
-      const isDup = typeof dupCheck === "boolean" ? dupCheck : dupCheck?.isDuplicate;
+      const isDup =
+        typeof dupCheck === "boolean" ? dupCheck : dupCheck?.isDuplicate;
       if (isDup) {
         const priorInfo =
           typeof dupCheck === "object" && dupCheck.priorStep
@@ -407,23 +527,31 @@ export class ProposalValidator {
     // Stage 11: Governed File Mutation Policy Check (Protected Oracle Paths & Repair Mode)
     // ------------------------------------------------------------------------
     if (
-      (actionProposal.toolName === "write_file" || actionProposal.toolName === "edit_file") &&
+      (actionProposal.toolName === "write_file" ||
+        actionProposal.toolName === "edit_file") &&
       targetFilePath !== undefined
     ) {
       const editFileDef = this.toolRegistry.getTool("edit_file");
       const editFileDecision = editFileDef
-        ? this.policyEvaluator.evaluateCapability(editFileDef.requiredCapability, contract.spec.policy)
+        ? this.policyEvaluator.evaluateCapability(
+            editFileDef.requiredCapability,
+            contract.spec.policy,
+          )
         : { allowed: false };
-      const isEditFileAvailableAndAuthorized = Boolean(editFileDef && editFileDecision.allowed);
+      const isEditFileAvailableAndAuthorized = Boolean(
+        editFileDef && editFileDecision.allowed,
+      );
 
       let fileExists = false;
       if (context.fileExistsChecker) {
         fileExists = context.fileExistsChecker(targetFilePath);
       } else if (context.workspaceHostPath) {
         try {
-          const normalizedHost = path.resolve(context.workspaceHostPath);
-          const resolvedTarget = path.resolve(normalizedHost, targetFilePath);
-          fileExists = fs.existsSync(resolvedTarget) && !fs.lstatSync(resolvedTarget).isDirectory();
+          fileExists =
+            this.resolveContainedExistingFile(
+              context.workspaceHostPath,
+              targetFilePath,
+            ) !== null;
         } catch {
           fileExists = false;
         }
@@ -436,7 +564,7 @@ export class ProposalValidator {
           fileExists,
           isEditFileAvailableAndAuthorized,
         },
-        contract.spec.policy
+        contract.spec.policy,
       );
 
       if (!fileOpDecision.allowed) {
@@ -501,10 +629,12 @@ export class ProposalValidator {
           currentFileContent = context.fileContentReader(targetPath);
         } else if (context.workspaceHostPath) {
           try {
-            const normalizedHost = path.resolve(context.workspaceHostPath);
-            const resolvedTarget = path.resolve(normalizedHost, targetPath);
-            if (fs.existsSync(resolvedTarget) && !fs.lstatSync(resolvedTarget).isDirectory()) {
-              currentFileContent = fs.readFileSync(resolvedTarget, "utf8");
+            const safeFile = this.resolveContainedExistingFile(
+              context.workspaceHostPath,
+              targetPath,
+            );
+            if (safeFile) {
+              currentFileContent = fs.readFileSync(safeFile, "utf8");
             }
           } catch {
             currentFileContent = null;
@@ -518,7 +648,9 @@ export class ProposalValidator {
           if (trimmedAnchor.length > 0 && trimmedAnchor === trimmedFile) {
             // Narrow, explicit small-file exception:
             // Files with <= 2 non-empty lines cannot be edited without matching the whole file content.
-            const fileNonEmptyLines = trimmedFile.split(/\r?\n/).filter((l) => l.trim().length > 0);
+            const fileNonEmptyLines = trimmedFile
+              .split(/\r?\n/)
+              .filter((l) => l.trim().length > 0);
             const isSmallFileException = fileNonEmptyLines.length <= 2;
 
             if (!isSmallFileException) {
@@ -537,9 +669,14 @@ export class ProposalValidator {
     // Stage 11d: Post-Pass Verification Target Protection Check
     // ------------------------------------------------------------------------
     if (context.postPassMutationChecker) {
-      const checkResult = context.postPassMutationChecker(actionProposal.toolName, targetFilePath);
+      const checkResult = context.postPassMutationChecker(
+        actionProposal.toolName,
+        targetFilePath,
+      );
       const isProhibited =
-        typeof checkResult === "boolean" ? checkResult : checkResult?.prohibited;
+        typeof checkResult === "boolean"
+          ? checkResult
+          : checkResult?.prohibited;
       if (isProhibited) {
         const msg =
           typeof checkResult === "object" && checkResult?.reason
@@ -557,15 +694,19 @@ export class ProposalValidator {
     // Stage 11e: Governed Ineffective Repeated File Mutation Prevention
     // ------------------------------------------------------------------------
     if (
-      (actionProposal.toolName === "edit_file" || actionProposal.toolName === "write_file") &&
+      (actionProposal.toolName === "edit_file" ||
+        actionProposal.toolName === "write_file") &&
       context.ineffectiveMutationChecker
     ) {
       const ineffCheck = context.ineffectiveMutationChecker(
         actionProposal.toolName,
         actionProposal.inputPayload ?? validatedInput,
-        targetFilePath
+        targetFilePath,
       );
-      const isIneff = typeof ineffCheck === "boolean" ? ineffCheck : ineffCheck?.isIneffective;
+      const isIneff =
+        typeof ineffCheck === "boolean"
+          ? ineffCheck
+          : ineffCheck?.isIneffective;
       if (isIneff) {
         const priorInfo =
           typeof ineffCheck === "object" && ineffCheck.priorStep
@@ -630,8 +771,12 @@ export class ProposalValidator {
         toolName: actionProposal.toolName,
         inputPayload: Object.freeze(validatedInput),
         contextSnapshotHash: actionProposal.contextSnapshotHash,
-        ...(actionProposal.rationale !== undefined ? { rationale: actionProposal.rationale } : {}),
-        ...(actionProposal.sequenceHint !== undefined ? { sequenceHint: actionProposal.sequenceHint } : {}),
+        ...(actionProposal.rationale !== undefined
+          ? { rationale: actionProposal.rationale }
+          : {}),
+        ...(actionProposal.sequenceHint !== undefined
+          ? { sequenceHint: actionProposal.sequenceHint }
+          : {}),
       }),
       toolDefinition: toolDef,
       requiredCapability,
@@ -643,10 +788,17 @@ export class ProposalValidator {
   /**
    * Validates a proposal and returns the successful result, or throws ActionProposalRejectedError.
    */
-  validateOrThrow(proposal: unknown, context: ProposalValidationContext): ProposalValidationSuccess {
+  validateOrThrow(
+    proposal: unknown,
+    context: ProposalValidationContext,
+  ): ProposalValidationSuccess {
     const result = this.validate(proposal, context);
     if (!result.valid) {
-      throw new ActionProposalRejectedError(result.reason, result.message, result.violations);
+      throw new ActionProposalRejectedError(
+        result.reason,
+        result.message,
+        result.violations,
+      );
     }
     return result;
   }
@@ -660,16 +812,17 @@ export class ProposalValidator {
   createActionFromProposal(
     validated: ProposalValidationSuccess,
     run: RunSnapshot,
-    options: CreateActionFromProposalOptions = {}
+    options: CreateActionFromProposalOptions = {},
   ): { action: Action; event: ActionCreatedEvent } {
     if (!run.contractBinding) {
       throw new ActionProposalRejectedError(
         "CONTRACT_REVOKED",
-        `Cannot create Action: Run '${run.runId}' has no bound Mission Contract.`
+        `Cannot create Action: Run '${run.runId}' has no bound Mission Contract.`,
       );
     }
 
-    const sequenceNumber = options.sequenceNumber ?? this.getNextSequenceNumber(run.runId);
+    const sequenceNumber =
+      options.sequenceNumber ?? this.getNextSequenceNumber(run.runId);
     const actionId = options.actionId ?? crypto.randomUUID();
     const now = options.now ?? this.clock.nowIso();
 
@@ -684,7 +837,7 @@ export class ProposalValidator {
         maxAttempts: validated.maxAttempts,
         now,
       },
-      options.eventIdGenerator
+      options.eventIdGenerator,
     );
   }
 }

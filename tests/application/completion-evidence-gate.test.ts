@@ -334,6 +334,98 @@ describe("Milestone 2.23 — completion evidence gate (AgentStepController)", ()
     expect(rejected.length).toBeGreaterThanOrEqual(1); // the premature claim was rejected first
     expect(rejected[0]).toMatchObject({ status: "COMPLETION_REJECTED" });
   });
+
+  it("14. successful edit_file satisfies requireMutation in completion verification", async () => {
+    // LineAnchoredEditor checks WAMI lease expiry against wall-clock Date; align SettableClock so lease is live.
+    clock.set(new Date());
+    const { run, leaseId } = setupRun("t-edit-mutation", [exitZero()]);
+    const workspace = await workspaceAdapter.provisionWorkspace({
+      workspaceId: `ws-${run.runId}`,
+      runId: run.runId,
+      taskId: "t-edit-mutation",
+      maxWorkspaceBytes: 10_000_000,
+      maxFileSizeBytes: 1_000_000,
+    });
+    fs.writeFileSync(path.join(workspace.hostPath, "calc.js"), "return a - b;\n", "utf8");
+
+    brain
+      .queue((req) => ({
+        finishReason: "ACTION_PROPOSED",
+        proposal: {
+          proposalId: "p-edit",
+          toolName: "edit_file",
+          inputPayload: { path: "calc.js", searchAnchor: "return a - b;", replacementText: "return a + b;" },
+          contextSnapshotHash: req.contextSnapshot.contextHash,
+        },
+      }))
+      .queue((req) => ({
+        finishReason: "ACTION_PROPOSED",
+        proposal: {
+          proposalId: "p-verify-edit",
+          toolName: "run_command",
+          inputPayload: { argv: ["node", "verify.js"] },
+          contextSnapshotHash: req.contextSnapshot.contextHash,
+        },
+      }))
+      .queue(claimGoal);
+
+    const result = await controller().runStepLoop({
+      runId: run.runId,
+      workerId,
+      leaseId,
+      workspace,
+      budget: { ...DEFAULT_STEP_CONTROLLER_BUDGET, maxSteps: 6 },
+    });
+
+    expect(
+      store.getActionsForRun(run.runId).map((a) => ({
+        tool: a.toolName,
+        status: a.status,
+        attempts: store.getAttemptsForAction(a.actionId).map((att) => ({
+          status: att.status,
+          errorPayload: att.errorPayload,
+        })),
+      }))
+    ).toEqual([
+      { tool: "edit_file", status: "SUCCEEDED", attempts: [{ status: "SUCCEEDED", errorPayload: null }] },
+      { tool: "run_command", status: "SUCCEEDED", attempts: [{ status: "SUCCEEDED", errorPayload: null }] },
+    ]);
+    expect(
+      result.transcript
+        .filter((t) => t.proposalRejectionReason !== undefined)
+        .map((t) => ({
+          step: t.stepNumber,
+          tool: t.toolName,
+          finish: t.finishReason,
+          reason: t.proposalRejectionReason,
+          msg: t.proposalRejectionMessage,
+        }))
+    ).toEqual([]);
+    expect(rejectedPayloads(run.runId)).toEqual([]);
+    expect(result.terminalReason).toBe("COMPLETED");
+  });
+
+  it("15. resets contextResidencyTracker on runStepLoop entry and maps non-COMPLETED terminal run statuses truthfully", async () => {
+    const { run, leaseId } = setupRun("t-terminal-guard", [exitZero()]);
+    const ctrl = controller({ enableDynamicToolFiltering: true });
+    ctrl.getContextResidencyTracker().recordRead(
+      { path: "stale-from-prev-run.txt" } as never,
+      { path: "stale-from-prev-run.txt", content: "old", bytesRead: 3, totalLines: 1, isTruncated: false } as never,
+      1
+    );
+    expect(ctrl.getContextResidencyTracker().listResidencyRecords()).toHaveLength(1);
+
+    coordinator.cancelRun(run.runId, "operator cancelled before step loop");
+    const cancelledRes = await ctrl.runStepLoop({ runId: run.runId, workerId, leaseId });
+    expect(ctrl.getContextResidencyTracker().listResidencyRecords()).toHaveLength(0);
+    expect(cancelledRes.terminalReason).toBe("CANCELLED");
+
+    const { run: failedRun, leaseId: failedLease } = setupRun("t-terminal-failed", [exitZero()]);
+    coordinator.failRun(failedRun.runId, { code: "ERR", message: "boom" }, workerId, failedLease);
+    const failedRes = await ctrl.runStepLoop({ runId: failedRun.runId, workerId, leaseId: failedLease });
+    expect(failedRes.terminalReason).not.toBe("COMPLETED");
+    expect(failedRes.terminalReason).toBe("POLICY_DENIED");
+  });
 });
 
 // ----------------------------------------------------------------------------
